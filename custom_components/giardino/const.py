@@ -1,7 +1,7 @@
 """Costanti per Giardino."""
 
 DOMAIN = "giardino"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 CONF_NOTIFY_SERVICE = "notify_service"
 CONF_BATTERY_ENTITY = "battery_entity"

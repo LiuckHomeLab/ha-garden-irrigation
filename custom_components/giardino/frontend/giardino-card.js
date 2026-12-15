@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 class GiardinoCard extends HTMLElement {
   setConfig(config) {
