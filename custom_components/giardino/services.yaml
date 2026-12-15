@@ -234,7 +234,7 @@ set_schedule_enabled:
         boolean:
 update_general:
   name: Impostazioni generali
-  description: Modifica notifiche, sensore batteria e durata massima (solo amministratori). Stringa vuota svuota il campo.
+  description: Modifica notifiche, batteria, durata massima e salto pioggia/terreno (solo amministratori). Stringa vuota svuota il campo.
   fields:
     notify_service:
       name: Servizio notifiche (vuoto = nessuna)
@@ -256,3 +256,69 @@ update_general:
           min: 1
           max: 480
           unit_of_measurement: min
+    weather_entity:
+      name: Entità meteo (vuoto = nessuna)
+      required: false
+      selector:
+        entity:
+          domain: weather
+    rain_skip_enabled:
+      name: Salto pioggia/terreno attivo
+      required: false
+      default: false
+      selector:
+        boolean:
+    rain_forecast_mm:
+      name: Soglia pioggia prevista
+      required: false
+      default: 2
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.5
+          unit_of_measurement: mm
+    rain_forecast_hours:
+      name: Finestra previsione
+      required: false
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 72
+          unit_of_measurement: h
+    soil_moisture_entity:
+      name: Sensore umidità terreno (vuoto = nessuno)
+      required: false
+      selector:
+        entity:
+          domain: sensor
+    soil_threshold_pct:
+      name: Terreno bagnato sopra
+      required: false
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    rain_action:
+      name: Se bagnato
+      required: false
+      default: salta
+      selector:
+        select:
+          options:
+            - label: Salta l'orario
+              value: salta
+            - label: Posticipa
+              value: posticipa
+    rain_postpone_hours:
+      name: Posticipo pioggia
+      required: false
+      default: 24
+      selector:
+        number:
+          min: 1
+          max: 168
+          unit_of_measurement: h

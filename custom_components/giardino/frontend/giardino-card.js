@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -99,6 +99,13 @@ class GiardinoCard extends HTMLElement {
         <div class="g-cmain">Notifiche<div class="g-csub">${esc(a.notify_service || "Nessuna")}</div></div>
         <div class="g-cmain">Batteria timer<div class="g-csub">${esc(a.battery_entity || "Nessuna")}</div></div>
         <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
+      </div>
+      <div class="g-crow">
+        <div class="g-cmain">🌧️ Salto pioggia / terreno bagnato
+          <div class="g-csub">${a.rain_skip_enabled
+            ? `${a.rain_action === "posticipa" ? `Posticipa di ${a.rain_postpone_hours ?? 24} ore` : "Salta l'orario"} · ${esc(a.weather_entity || "niente meteo")} · previsti ≥ ${a.rain_forecast_mm ?? 2} mm/${a.rain_forecast_hours ?? 12}h${a.soil_moisture_entity ? ` · terreno ≥ ${a.soil_threshold_pct ?? 60}%` : ""}`
+            : "Spento"}</div></div>
+        <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
       </div>`}
     </div>`;
   }
@@ -155,6 +162,35 @@ class GiardinoCard extends HTMLElement {
       <label class="g-clabel">Durata massima per zona (minuti)
         <input class="g-cinput" data-field="max_minutes_per_zone" type="number"
           min="1" max="480" step="1" value="${esc(e.max_minutes_per_zone)}"></label>
+      <div class="g-csec">🌧️ Pioggia / terreno bagnato</div>
+      <label class="g-check">
+        <input data-field="rain_skip_enabled" type="checkbox" ${e.rain_skip_enabled ? "checked" : ""}>
+        Salta o posticipa se piove o il terreno è bagnato</label>
+      <label class="g-clabel">Entità meteo
+        <div data-picker="weather_entity"></div></label>
+      <div class="g-cgrid">
+        <label class="g-clabel">Pioggia prevista soglia (mm)
+          <input class="g-cinput" data-field="rain_forecast_mm" type="number"
+            min="0" max="100" step="0.5" value="${esc(e.rain_forecast_mm)}"></label>
+        <label class="g-clabel">Finestra previsione (ore)
+          <input class="g-cinput" data-field="rain_forecast_hours" type="number"
+            min="1" max="72" step="1" value="${esc(e.rain_forecast_hours)}"></label>
+      </div>
+      <label class="g-clabel">Sensore umidità terreno
+        <div data-picker="soil_moisture_entity"></div></label>
+      <div class="g-cgrid">
+        <label class="g-clabel">Terreno bagnato sopra (%)
+          <input class="g-cinput" data-field="soil_threshold_pct" type="number"
+            min="0" max="100" step="1" value="${esc(e.soil_threshold_pct)}"></label>
+        <label class="g-clabel">Se bagnato
+          <select class="g-cinput" data-field="rain_action">
+            <option value="salta" ${e.rain_action === "salta" ? "selected" : ""}>Salta l'orario</option>
+            <option value="posticipa" ${e.rain_action === "posticipa" ? "selected" : ""}>Posticipa</option>
+          </select></label>
+      </div>
+      <label class="g-clabel">Posticipo (ore)
+        <input class="g-cinput" data-field="rain_postpone_hours" type="number"
+          min="1" max="168" step="1" value="${esc(e.rain_postpone_hours)}"></label>
       ${this._formButtons()}
     </div>`;
   }
@@ -163,7 +199,8 @@ class GiardinoCard extends HTMLElement {
     if (!e) return;
     this.querySelectorAll("[data-picker]").forEach(container => {
       const field = container.dataset.picker;
-      const domains = field === "valve" ? ["valve", "switch"] : ["sensor"];
+      const domains = field === "valve" ? ["valve", "switch"]
+        : field === "weather_entity" ? ["weather"] : ["sensor"];
       if (customElements.get("ha-entity-picker")) {
         const picker = document.createElement("ha-entity-picker");
         picker.hass = this._hass;
@@ -213,7 +250,15 @@ class GiardinoCard extends HTMLElement {
         } else if (act === "edit-general") {
           ui.edit = { kind: "general", notify_service: a.notify_service || "",
             battery_entity: a.battery_entity || "",
-            max_minutes_per_zone: a.max_minutes_per_zone ?? 240 };
+            max_minutes_per_zone: a.max_minutes_per_zone ?? 240,
+            weather_entity: a.weather_entity || "",
+            rain_skip_enabled: !!a.rain_skip_enabled,
+            rain_forecast_mm: a.rain_forecast_mm ?? 2,
+            rain_forecast_hours: a.rain_forecast_hours ?? 12,
+            soil_moisture_entity: a.soil_moisture_entity || "",
+            soil_threshold_pct: a.soil_threshold_pct ?? 60,
+            rain_action: a.rain_action || "salta",
+            rain_postpone_hours: a.rain_postpone_hours ?? 24 };
         } else if (act === "cancel") {
           ui.edit = null; ui.error = null;
         } else if (act === "save") {
@@ -224,8 +269,12 @@ class GiardinoCard extends HTMLElement {
       });
     });
     this.querySelectorAll("[data-field]").forEach(input => {
-      input.addEventListener("input", () => { ui.edit[input.dataset.field] = input.value; });
-      input.addEventListener("change", () => { ui.edit[input.dataset.field] = input.value; });
+      const read = () => {
+        ui.edit[input.dataset.field] =
+          input.type === "checkbox" ? input.checked : input.value;
+      };
+      input.addEventListener("input", read);
+      input.addEventListener("change", read);
     });
     this.querySelectorAll("[data-minutes]").forEach(input => {
       input.addEventListener("input", () => {
@@ -273,6 +322,14 @@ class GiardinoCard extends HTMLElement {
         notify_service: (e.notify_service || "").trim(),
         battery_entity: e.battery_entity || "",
         max_minutes_per_zone: Number(e.max_minutes_per_zone || 240),
+        weather_entity: e.weather_entity || "",
+        rain_skip_enabled: !!e.rain_skip_enabled,
+        rain_forecast_mm: Number(e.rain_forecast_mm ?? 2),
+        rain_forecast_hours: Number(e.rain_forecast_hours || 12),
+        soil_moisture_entity: e.soil_moisture_entity || "",
+        soil_threshold_pct: Number(e.soil_threshold_pct ?? 60),
+        rain_action: e.rain_action || "salta",
+        rain_postpone_hours: Number(e.rain_postpone_hours || 24),
       });
     }
   }
@@ -328,6 +385,9 @@ class GiardinoCard extends HTMLElement {
       .g-progress{height:8px;border-radius:99px;background:var(--secondary-background-color);margin-top:14px;overflow:hidden}
       .g-progress>div{height:100%;background:var(--success-color,#4caf50);border-radius:99px;transition:width .5s}
       .g-progress-label{font-size:12px;color:var(--secondary-text-color);margin-top:6px}
+      .g-rain{font-size:12px;color:var(--secondary-text-color);margin-top:10px}
+      .g-check{display:flex;gap:10px;align-items:center;font-size:14px;cursor:pointer}
+      .g-check input{width:20px;height:20px;accent-color:var(--success-color,#2e7d32)}
       .g-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
       .g-action{border:0;border-radius:14px;padding:11px 6px;background:var(--secondary-background-color);
         color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:650;cursor:pointer}
@@ -382,6 +442,7 @@ class GiardinoCard extends HTMLElement {
           ${prossimo && a.master_enabled ? `<div class="sub">${prossimo.mode === "insieme" ? "Insieme" : "In sequenza"} · ${prossimo.durata_totale_minuti} min totali</div>` : ""}
         </div>
         ${progress}
+        ${a.rain_skip_enabled ? `<div class="g-rain">🌧️ Salto pioggia attivo${a.ultimo_salto ? ` · ultimo ${a.ultimo_salto.action === "posticipa" ? "posticipo" : "salto"} ${fmtNext(a.ultimo_salto.when).toLowerCase()}: ${esc(a.ultimo_salto.reason || "")}` : ""}</div>` : ""}
       </div>
       <div class="g-body">
         ${zone}

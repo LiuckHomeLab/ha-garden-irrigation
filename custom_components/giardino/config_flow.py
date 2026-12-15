@@ -16,13 +16,27 @@ from .const import (
     CONF_MASTER,
     CONF_MAX_MINUTES,
     CONF_NOTIFY_SERVICE,
+    CONF_RAIN_ACTION,
+    CONF_RAIN_FORECAST_HOURS,
+    CONF_RAIN_FORECAST_MM,
+    CONF_RAIN_POSTPONE_HOURS,
+    CONF_RAIN_SKIP_ENABLED,
     CONF_SCHEDULES,
+    CONF_SOIL_MOISTURE_ENTITY,
+    CONF_SOIL_THRESHOLD_PCT,
+    CONF_WEATHER_ENTITY,
     CONF_ZONES,
     DEFAULT_MAX_MINUTES,
     DEFAULT_NOTIFY_SERVICE,
+    DEFAULT_RAIN_FORECAST_HOURS,
+    DEFAULT_RAIN_FORECAST_MM,
+    DEFAULT_RAIN_POSTPONE_HOURS,
+    DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
     MODE_PARALLEL,
     MODE_SEQUENTIAL,
+    RAIN_ACTION_POSTPONE,
+    RAIN_ACTION_SKIP,
     WEEKDAYS_IT,
 )
 from .engine import effective_config
@@ -65,6 +79,14 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_SCHEDULES: [],
                     CONF_MASTER: True,
                     CONF_MAX_MINUTES: DEFAULT_MAX_MINUTES,
+                    CONF_WEATHER_ENTITY: "",
+                    CONF_RAIN_SKIP_ENABLED: False,
+                    CONF_RAIN_FORECAST_MM: DEFAULT_RAIN_FORECAST_MM,
+                    CONF_RAIN_FORECAST_HOURS: DEFAULT_RAIN_FORECAST_HOURS,
+                    CONF_SOIL_MOISTURE_ENTITY: "",
+                    CONF_SOIL_THRESHOLD_PCT: DEFAULT_SOIL_THRESHOLD_PCT,
+                    CONF_RAIN_ACTION: RAIN_ACTION_SKIP,
+                    CONF_RAIN_POSTPONE_HOURS: DEFAULT_RAIN_POSTPONE_HOURS,
                 },
             )
         schema = vol.Schema(
@@ -237,6 +259,34 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
             self.cfg[CONF_MAX_MINUTES] = float(
                 user_input.get(CONF_MAX_MINUTES) or DEFAULT_MAX_MINUTES
             )
+            self.cfg[CONF_WEATHER_ENTITY] = user_input.get(CONF_WEATHER_ENTITY) or ""
+            self.cfg[CONF_RAIN_SKIP_ENABLED] = bool(
+                user_input.get(CONF_RAIN_SKIP_ENABLED)
+            )
+            self.cfg[CONF_RAIN_FORECAST_MM] = float(
+                user_input.get(CONF_RAIN_FORECAST_MM)
+                if user_input.get(CONF_RAIN_FORECAST_MM) is not None
+                else DEFAULT_RAIN_FORECAST_MM
+            )
+            self.cfg[CONF_RAIN_FORECAST_HOURS] = float(
+                user_input.get(CONF_RAIN_FORECAST_HOURS)
+                or DEFAULT_RAIN_FORECAST_HOURS
+            )
+            self.cfg[CONF_SOIL_MOISTURE_ENTITY] = (
+                user_input.get(CONF_SOIL_MOISTURE_ENTITY) or ""
+            )
+            self.cfg[CONF_SOIL_THRESHOLD_PCT] = float(
+                user_input.get(CONF_SOIL_THRESHOLD_PCT)
+                if user_input.get(CONF_SOIL_THRESHOLD_PCT) is not None
+                else DEFAULT_SOIL_THRESHOLD_PCT
+            )
+            self.cfg[CONF_RAIN_ACTION] = (
+                user_input.get(CONF_RAIN_ACTION) or RAIN_ACTION_SKIP
+            )
+            self.cfg[CONF_RAIN_POSTPONE_HOURS] = float(
+                user_input.get(CONF_RAIN_POSTPONE_HOURS)
+                or DEFAULT_RAIN_POSTPONE_HOURS
+            )
             return self._save()
         schema = vol.Schema(
             {
@@ -256,11 +306,85 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Optional(
+                    CONF_RAIN_SKIP_ENABLED,
+                    default=bool(self.cfg.get(CONF_RAIN_SKIP_ENABLED)),
+                ): selector.BooleanSelector(),
+                vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="weather")
+                ),
+                vol.Optional(
+                    CONF_RAIN_FORECAST_MM,
+                    default=self.cfg.get(CONF_RAIN_FORECAST_MM)
+                    if self.cfg.get(CONF_RAIN_FORECAST_MM) is not None
+                    else DEFAULT_RAIN_FORECAST_MM,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=100, step=0.5, unit_of_measurement="mm",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_RAIN_FORECAST_HOURS,
+                    default=self.cfg.get(CONF_RAIN_FORECAST_HOURS)
+                    or DEFAULT_RAIN_FORECAST_HOURS,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1, max=72, step=1, unit_of_measurement="h",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(CONF_SOIL_MOISTURE_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(
+                    CONF_SOIL_THRESHOLD_PCT,
+                    default=self.cfg.get(CONF_SOIL_THRESHOLD_PCT)
+                    if self.cfg.get(CONF_SOIL_THRESHOLD_PCT) is not None
+                    else DEFAULT_SOIL_THRESHOLD_PCT,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=100, step=1, unit_of_measurement="%",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_RAIN_ACTION,
+                    default=self.cfg.get(CONF_RAIN_ACTION) or RAIN_ACTION_SKIP,
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=RAIN_ACTION_SKIP, label="Salta l'orario"
+                            ),
+                            selector.SelectOptionDict(
+                                value=RAIN_ACTION_POSTPONE, label="Posticipa"
+                            ),
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(
+                    CONF_RAIN_POSTPONE_HOURS,
+                    default=self.cfg.get(CONF_RAIN_POSTPONE_HOURS)
+                    or DEFAULT_RAIN_POSTPONE_HOURS,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1, max=168, step=1, unit_of_measurement="h",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
             }
         )
-        # Precompila batteria se presente (suggested value, svuotabile).
-        if self.cfg.get(CONF_BATTERY_ENTITY):
-            schema = self.add_suggested_values_to_schema(
-                schema, {CONF_BATTERY_ENTITY: self.cfg[CONF_BATTERY_ENTITY]}
+        # Precompila entità se presenti (suggested value, svuotabili).
+        suggested = {
+            key: self.cfg[key]
+            for key in (
+                CONF_BATTERY_ENTITY, CONF_WEATHER_ENTITY,
+                CONF_SOIL_MOISTURE_ENTITY,
             )
+            if self.cfg.get(key)
+        }
+        if suggested:
+            schema = self.add_suggested_values_to_schema(schema, suggested)
         return self.async_show_form(step_id="general", data_schema=schema)

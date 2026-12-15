@@ -61,7 +61,15 @@
         "data": {
           "notify_service": "Servizio notifiche (vuoto = nessuna)",
           "battery_entity": "Sensore batteria timer (opzionale)",
-          "max_minutes_per_zone": "Durata massima per zona (minuti)"
+          "max_minutes_per_zone": "Durata massima per zona (minuti)",
+          "rain_skip_enabled": "Salto pioggia / terreno bagnato attivo",
+          "weather_entity": "Entità meteo (opzionale)",
+          "rain_forecast_mm": "Soglia pioggia prevista (mm)",
+          "rain_forecast_hours": "Finestra previsione (ore)",
+          "soil_moisture_entity": "Sensore umidità terreno (opzionale)",
+          "soil_threshold_pct": "Terreno bagnato sopra (%)",
+          "rain_action": "Se bagnato: salta o posticipa",
+          "rain_postpone_hours": "Posticipo (ore)"
         }
       }
     }
@@ -171,7 +179,7 @@
     },
     "update_general": {
       "name": "Impostazioni generali",
-      "description": "Notifiche, batteria e durata massima (solo amministratori).",
+      "description": "Notifiche, batteria, durata massima e salto pioggia (solo amministratori).",
       "fields": {
         "notify_service": {
           "name": "Servizio notifiche (vuoto = nessuna)"
@@ -181,6 +189,30 @@
         },
         "max_minutes_per_zone": {
           "name": "Durata massima per zona"
+        },
+        "rain_skip_enabled": {
+          "name": "Salto pioggia / terreno bagnato attivo"
+        },
+        "weather_entity": {
+          "name": "Entità meteo (opzionale)"
+        },
+        "rain_forecast_mm": {
+          "name": "Soglia pioggia prevista (mm)"
+        },
+        "rain_forecast_hours": {
+          "name": "Finestra previsione (ore)"
+        },
+        "soil_moisture_entity": {
+          "name": "Sensore umidità terreno (opzionale)"
+        },
+        "soil_threshold_pct": {
+          "name": "Terreno bagnato sopra (%)"
+        },
+        "rain_action": {
+          "name": "Se bagnato: salta o posticipa"
+        },
+        "rain_postpone_hours": {
+          "name": "Posticipo (ore)"
         }
       }
     }

@@ -86,3 +86,33 @@ def test_update_general_cleared_stays_cleared():
     expect_error(lambda: ops.update_general(cfg, notify_service="famiglia"))
     expect_error(lambda: ops.update_general(cfg, battery_entity="valve.x"))
     expect_error(lambda: ops.update_general(cfg, max_minutes_per_zone=0))
+
+
+def test_update_general_rain_settings():
+    cfg = base_cfg()  # config vecchia, senza chiavi pioggia
+    ops.update_general(
+        cfg,
+        weather_entity="weather.meteo_home",
+        rain_skip_enabled=True,
+        rain_forecast_mm=3.5,
+        rain_forecast_hours=6,
+        soil_moisture_entity="sensor.umidita_terreno",
+        soil_threshold_pct=55,
+        rain_action="posticipa",
+        rain_postpone_hours=12,
+    )
+    assert cfg["weather_entity"] == "weather.meteo_home"
+    assert cfg["rain_skip_enabled"] is True
+    assert cfg["rain_forecast_mm"] == 3.5 and cfg["rain_forecast_hours"] == 6
+    assert cfg["soil_threshold_pct"] == 55
+    assert cfg["rain_action"] == "posticipa" and cfg["rain_postpone_hours"] == 12
+    # Svuotare le entità opzionali resta svuotato, il resto non si tocca.
+    ops.update_general(cfg, weather_entity="", soil_moisture_entity="")
+    assert cfg["weather_entity"] == "" and cfg["soil_moisture_entity"] == ""
+    assert cfg["rain_skip_enabled"] is True
+    expect_error(lambda: ops.update_general(cfg, weather_entity="sensor.x"))
+    expect_error(lambda: ops.update_general(cfg, soil_moisture_entity="weather.x"))
+    expect_error(lambda: ops.update_general(cfg, rain_action="rimanda"))
+    expect_error(lambda: ops.update_general(cfg, rain_forecast_mm=-1))
+    expect_error(lambda: ops.update_general(cfg, soil_threshold_pct=101))
+    expect_error(lambda: ops.update_general(cfg, rain_postpone_hours=0))

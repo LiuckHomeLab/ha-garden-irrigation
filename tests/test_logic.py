@@ -70,3 +70,58 @@ def test_due_and_queue_cap():
     assert queue == [
         {"zone_id": "zona_1", "name": "Zona 1", "valve": "valve.a", "minutes": 240}
     ]
+
+
+from logic import evaluate_wet, forecast_precipitation_mm  # noqa: E402
+
+RAIN = {
+    "rain_skip_enabled": True,
+    "rain_forecast_mm": 2,
+    "rain_forecast_hours": 12,
+    "soil_threshold_pct": 60,
+}
+
+
+def test_evaluate_wet_disabled_and_missing():
+    assert evaluate_wet({**RAIN, "rain_skip_enabled": False}, "rainy", 10, 90) == (False, None)
+    assert evaluate_wet({}, "rainy", 10, 90) == (False, None)  # config vecchia
+    assert evaluate_wet(RAIN) == (False, None)                 # dati mancanti
+    assert evaluate_wet(RAIN, "unavailable", None, None) == (False, None)
+
+
+def test_evaluate_wet_raining():
+    for condition in ("rainy", "pouring", "lightning-rainy", "snowy-rainy"):
+        wet, reason = evaluate_wet(RAIN, condition)
+        assert wet and reason == "pioggia in corso"
+    assert evaluate_wet(RAIN, "sunny") == (False, None)
+    assert evaluate_wet(RAIN, "cloudy", 0.5, 40) == (False, None)
+
+
+def test_evaluate_wet_forecast_threshold():
+    wet, reason = evaluate_wet(RAIN, "cloudy", forecast_mm=4.5)
+    assert wet and "4.5 mm" in reason and "12 ore" in reason
+    assert evaluate_wet(RAIN, "cloudy", forecast_mm=1.9) == (False, None)
+    assert evaluate_wet(RAIN, "cloudy", forecast_mm=2)[0] is True  # soglia inclusa
+
+
+def test_evaluate_wet_soil_threshold():
+    wet, reason = evaluate_wet(RAIN, "sunny", soil_pct=72)
+    assert wet and "72%" in reason and "60%" in reason
+    assert evaluate_wet(RAIN, "sunny", soil_pct=59) == (False, None)
+    assert evaluate_wet(RAIN, "sunny", soil_pct=60)[0] is True
+
+
+def test_forecast_precipitation_window():
+    now = dt.datetime(2026, 7, 15, 21, 30, tzinfo=dt.timezone.utc)
+    forecast = [
+        {"datetime": "2026-07-15T20:00:00+00:00", "precipitation": 5},   # passata
+        {"datetime": "2026-07-15T21:00:00+00:00", "precipitation": 1.5}, # ora corrente
+        {"datetime": "2026-07-15T23:00:00+00:00", "precipitation": 2},
+        {"datetime": "2026-07-16T10:00:00+00:00", "precipitation": 9},   # oltre 12h
+        {"datetime": "2026-07-15T22:00:00+00:00", "precipitation": None},
+        {"precipitation": 0.5},                                            # senza datetime
+    ]
+    assert forecast_precipitation_mm(forecast, now, 12) == 4.0
+    assert forecast_precipitation_mm([], now, 12) is None
+    assert forecast_precipitation_mm(None, now, 12) is None
+    assert forecast_precipitation_mm([{"condition": "sunny"}], now, 12) is None

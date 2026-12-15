@@ -19,13 +19,28 @@ from .const import (
     CONF_MASTER,
     CONF_MAX_MINUTES,
     CONF_NOTIFY_SERVICE,
+    CONF_RAIN_ACTION,
+    CONF_RAIN_FORECAST_HOURS,
+    CONF_RAIN_FORECAST_MM,
+    CONF_RAIN_POSTPONE_HOURS,
+    CONF_RAIN_SKIP_ENABLED,
     CONF_SCHEDULES,
+    CONF_SOIL_MOISTURE_ENTITY,
+    CONF_SOIL_THRESHOLD_PCT,
+    CONF_WEATHER_ENTITY,
     CONF_ZONES,
     DEFAULT_MAX_MINUTES,
+    DEFAULT_RAIN_FORECAST_HOURS,
+    DEFAULT_RAIN_FORECAST_MM,
+    DEFAULT_RAIN_POSTPONE_HOURS,
+    DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
     EVENT_FINISHED,
     EVENT_INTERRUPTED,
+    EVENT_SKIPPED,
     EVENT_STARTED,
+    RAIN_ACTION_POSTPONE,
+    RAIN_ACTION_SKIP,
     MODE_PARALLEL,
     STATE_DISABLED,
     STATE_PAUSED,
@@ -33,7 +48,14 @@ from .const import (
     STATE_RUNNING,
     STATE_WAITING,
 )
-from .logic import build_queue, due_schedules, next_run, total_duration_minutes
+from .logic import (
+    build_queue,
+    due_schedules,
+    evaluate_wet,
+    forecast_precipitation_mm,
+    next_run,
+    total_duration_minutes,
+)
 
 _LOGGER = logging.getLogger(__name__)
 TICK = dt.timedelta(seconds=5)
@@ -55,6 +77,7 @@ class GiardinoEngine:
         self.postponed_until: dt.datetime | None = None
         self._postponed_schedule: dict | None = None
         self._fired: set[str] = set()
+        self.last_skip: dict[str, Any] | None = None
         self._unsub = None
         self._last_tick = time_mod.monotonic()
 
@@ -66,6 +89,34 @@ class GiardinoEngine:
     @property
     def schedules(self) -> list[dict]:
         return list(self.cfg.get(CONF_SCHEDULES) or [])
+
+    @property
+    def rain_settings(self) -> dict[str, Any]:
+        """Impostazioni salto pioggia con default: config vecchie senza
+        le nuove chiavi restano valide e con la funzione spenta."""
+        cfg = self.cfg
+
+        def num(key, default):
+            value = cfg.get(key)
+            try:
+                return float(value) if value not in (None, "") else float(default)
+            except (TypeError, ValueError):
+                return float(default)
+
+        return {
+            CONF_WEATHER_ENTITY: cfg.get(CONF_WEATHER_ENTITY) or "",
+            CONF_RAIN_SKIP_ENABLED: bool(cfg.get(CONF_RAIN_SKIP_ENABLED)),
+            CONF_RAIN_FORECAST_MM: num(CONF_RAIN_FORECAST_MM, DEFAULT_RAIN_FORECAST_MM),
+            CONF_RAIN_FORECAST_HOURS: num(CONF_RAIN_FORECAST_HOURS, DEFAULT_RAIN_FORECAST_HOURS),
+            CONF_SOIL_MOISTURE_ENTITY: cfg.get(CONF_SOIL_MOISTURE_ENTITY) or "",
+            CONF_SOIL_THRESHOLD_PCT: num(CONF_SOIL_THRESHOLD_PCT, DEFAULT_SOIL_THRESHOLD_PCT),
+            CONF_RAIN_ACTION: (
+                cfg.get(CONF_RAIN_ACTION)
+                if cfg.get(CONF_RAIN_ACTION) in (RAIN_ACTION_SKIP, RAIN_ACTION_POSTPONE)
+                else RAIN_ACTION_SKIP
+            ),
+            CONF_RAIN_POSTPONE_HOURS: num(CONF_RAIN_POSTPONE_HOURS, DEFAULT_RAIN_POSTPONE_HOURS),
+        }
 
     @property
     def zones_by_id(self) -> dict[str, dict]:
@@ -110,6 +161,22 @@ class GiardinoEngine:
         stored = await self._store.async_load() or {}
         self.master = bool(stored.get("master", self.master))
         self._fired = set(stored.get("fired") or [])
+        self.last_skip = stored.get("last_skip") or None
+        # Posticipo (manuale o pioggia) sopravvive al riavvio.
+        postponed_raw = stored.get("postponed_until")
+        if postponed_raw:
+            try:
+                postponed = dt.datetime.fromisoformat(postponed_raw)
+            except ValueError:
+                postponed = None
+            schedule = next(
+                (s for s in self.schedules
+                 if s["id"] == stored.get("postponed_schedule_id")),
+                None,
+            )
+            if postponed and schedule and postponed > dt_util.now():
+                self.postponed_until = postponed
+                self._postponed_schedule = schedule
         # Watchdog riavvio: ciclo interrotto da HA -> chiudi tutto, segnala.
         if stored.get("cycle"):
             _LOGGER.warning("Giardino: ciclo interrotto dal riavvio, chiudo le valvole")
@@ -132,6 +199,13 @@ class GiardinoEngine:
             {
                 "master": self.master,
                 "fired": sorted(self._fired)[-50:],
+                "last_skip": self.last_skip,
+                "postponed_until": (
+                    self.postponed_until.isoformat() if self.postponed_until else None
+                ),
+                "postponed_schedule_id": (
+                    self._postponed_schedule["id"] if self._postponed_schedule else None
+                ),
                 "cycle": (
                     {
                         "label": self.cycle["label"],
@@ -189,6 +263,106 @@ class GiardinoEngine:
             await self.async_annulla(notifica=False)
         await self._save()
         self._emit()
+
+    async def _async_forecast_mm(self, weather_entity: str, hours: float) -> float | None:
+        """Precipitazioni previste via weather.get_forecasts.
+
+        Qualsiasi errore (servizio assente, entità senza previsioni)
+        ritorna None: previsione ignota, non blocca l'irrigazione.
+        """
+        for forecast_type in ("hourly", "daily"):
+            try:
+                response = await self.hass.services.async_call(
+                    "weather", "get_forecasts",
+                    {"entity_id": weather_entity, "type": forecast_type},
+                    blocking=True, return_response=True,
+                )
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug(
+                    "Giardino: get_forecasts %s fallito per %s",
+                    forecast_type, weather_entity, exc_info=True,
+                )
+                continue
+            forecast = ((response or {}).get(weather_entity) or {}).get("forecast")
+            mm = forecast_precipitation_mm(forecast, dt_util.now(), hours)
+            if mm is not None:
+                return mm
+        return None
+
+    async def _async_evaluate_wet(self) -> tuple[bool, str | None]:
+        settings = self.rain_settings
+        if not settings[CONF_RAIN_SKIP_ENABLED]:
+            return False, None
+        weather_state = None
+        forecast_mm = None
+        weather_entity = settings[CONF_WEATHER_ENTITY]
+        if weather_entity:
+            state = self.hass.states.get(weather_entity)
+            if state and state.state not in ("unknown", "unavailable"):
+                weather_state = state.state
+                forecast_mm = await self._async_forecast_mm(
+                    weather_entity, settings[CONF_RAIN_FORECAST_HOURS]
+                )
+            else:
+                _LOGGER.debug(
+                    "Giardino: entità meteo %s non disponibile, salto pioggia "
+                    "valutato solo sul terreno", weather_entity,
+                )
+        soil_pct = None
+        soil_entity = settings[CONF_SOIL_MOISTURE_ENTITY]
+        if soil_entity:
+            state = self.hass.states.get(soil_entity)
+            if state and state.state not in ("unknown", "unavailable"):
+                try:
+                    soil_pct = float(state.state)
+                except (TypeError, ValueError):
+                    soil_pct = None
+        return evaluate_wet(settings, weather_state, forecast_mm, soil_pct)
+
+    async def _scheduled_start(self, schedule: dict, label: str) -> bool:
+        """Avvio programmato con controllo pioggia/terreno.
+
+        L'avvio manuale non passa da qui: non viene mai bloccato.
+        """
+        wet, reason = await self._async_evaluate_wet()
+        if not wet:
+            return await self._start(schedule, label=label)
+        settings = self.rain_settings
+        action = settings[CONF_RAIN_ACTION]
+        now = dt_util.now()
+        if action == RAIN_ACTION_POSTPONE:
+            hours = settings[CONF_RAIN_POSTPONE_HOURS]
+            self._postponed_schedule = schedule
+            self.postponed_until = now + dt.timedelta(hours=hours)
+            title = "⏭️ Irrigazione posticipata"
+            message = (
+                f"Orario {schedule['time']} posticipato di "
+                f"{int(hours) if float(hours).is_integer() else hours} ore: {reason}."
+            )
+        else:
+            title = "⏭️ Irrigazione saltata"
+            message = f"Orario {schedule['time']} saltato: {reason}."
+        self.last_skip = {
+            "when": now.isoformat(),
+            "reason": reason,
+            "action": action,
+            "schedule_id": schedule.get("id"),
+            "schedule_time": schedule.get("time"),
+            "postponed_until": (
+                self.postponed_until.isoformat()
+                if action == RAIN_ACTION_POSTPONE and self.postponed_until
+                else None
+            ),
+        }
+        _LOGGER.info("Giardino: %s", message)
+        await self._notify(title, message)
+        self.hass.bus.async_fire(
+            EVENT_SKIPPED,
+            {"action": action, "reason": reason, "schedule": schedule.get("time")},
+        )
+        await self._save()
+        self._emit()
+        return False
 
     async def async_avvia_orario(self, schedule_id: str | None = None) -> bool:
         schedule = None
@@ -288,6 +462,7 @@ class GiardinoEngine:
         if not self.cycle:
             self.postponed_until = None
             self._postponed_schedule = None
+            await self._save()
             self._emit()
             return
         self.cycle = None
@@ -303,6 +478,7 @@ class GiardinoEngine:
         if nxt:
             self._postponed_schedule = nxt[1]
         self.postponed_until = dt_util.now() + dt.timedelta(minutes=minutes)
+        await self._save()
         self._emit()
 
     # -- tick ----------------------------------------------------------
@@ -343,7 +519,9 @@ class GiardinoEngine:
             self.postponed_until = None
             self._postponed_schedule = None
             if schedule and self.master:
-                await self._start(schedule, label=f"Orario {schedule['time']} (posticipato)")
+                await self._scheduled_start(
+                    schedule, label=f"Orario {schedule['time']} (posticipato)"
+                )
             self._emit()
             return
 
@@ -352,7 +530,7 @@ class GiardinoEngine:
         for schedule in due_schedules(self.schedules, now, self._fired):
             self._fired.add(f"{now.date().isoformat()}:{schedule['id']}")
             await self._save()
-            await self._start(schedule, label=f"Orario {schedule['time']}")
+            await self._scheduled_start(schedule, label=f"Orario {schedule['time']}")
             break
 
     # -- attributi per sensori/card ------------------------------------
@@ -430,4 +608,8 @@ class GiardinoEngine:
             "max_minutes_per_zone": float(
                 self.cfg.get(CONF_MAX_MINUTES) or DEFAULT_MAX_MINUTES
             ),
+            # Salto pioggia/terreno: impostazioni per la card + ultimo salto.
+            **self.rain_settings,
+            "salto_pioggia_attivo": self.rain_settings[CONF_RAIN_SKIP_ENABLED],
+            "ultimo_salto": self.last_skip,
         }

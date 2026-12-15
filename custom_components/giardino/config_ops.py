@@ -6,7 +6,10 @@ modifica in posto e la restituisce. Gli errori di validazione sollevano
 ValueError con messaggio in italiano, mostrato all'utente dal servizio.
 
 Chiavi cfg: notify_service, battery_entity, zones, schedules,
-master_enabled, max_minutes_per_zone (vedi const.py; qui niente import
+master_enabled, max_minutes_per_zone, weather_entity, rain_skip_enabled,
+rain_forecast_mm, rain_forecast_hours, soil_moisture_entity,
+soil_threshold_pct, rain_action, rain_postpone_hours (vedi const.py;
+qui niente import
 HA e niente import relativi, così i test lo caricano da solo).
 """
 
@@ -21,6 +24,15 @@ CONF_BATTERY_ENTITY = "battery_entity"
 CONF_ZONES = "zones"
 CONF_SCHEDULES = "schedules"
 CONF_MAX_MINUTES = "max_minutes_per_zone"
+CONF_WEATHER_ENTITY = "weather_entity"
+CONF_RAIN_SKIP_ENABLED = "rain_skip_enabled"
+CONF_RAIN_FORECAST_MM = "rain_forecast_mm"
+CONF_RAIN_FORECAST_HOURS = "rain_forecast_hours"
+CONF_SOIL_MOISTURE_ENTITY = "soil_moisture_entity"
+CONF_SOIL_THRESHOLD_PCT = "soil_threshold_pct"
+CONF_RAIN_ACTION = "rain_action"
+CONF_RAIN_POSTPONE_HOURS = "rain_postpone_hours"
+RAIN_ACTIONS = ("salta", "posticipa")
 
 MODES = ("insieme", "sequenza")
 _ENTITY_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
@@ -176,11 +188,45 @@ def set_schedule_enabled(cfg: dict, schedule_id: str, enabled: bool) -> dict:
     raise ValueError(f"Orario non trovato: {schedule_id}")
 
 
+def _validate_optional_entity(value, domain: str, label: str) -> str:
+    value = str(value or "").strip()
+    if value and (
+        not _ENTITY_RE.match(value) or value.split(".", 1)[0] != domain
+    ):
+        raise ValueError(
+            f"{label} non valida: serve un entity_id {domain}.*, "
+            "vuoto per rimuoverla"
+        )
+    return value
+
+
+def _validate_number(value, label: str, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} non valida") from None
+    if number < low or number > high:
+        raise ValueError(f"{label}: tra {_fmt(low)} e {_fmt(high)}")
+    return number
+
+
+def _fmt(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
 def update_general(
     cfg: dict,
     notify_service: str | None = None,
     battery_entity: str | None = None,
     max_minutes_per_zone: float | None = None,
+    weather_entity: str | None = None,
+    rain_skip_enabled: bool | None = None,
+    rain_forecast_mm: float | None = None,
+    rain_forecast_hours: float | None = None,
+    soil_moisture_entity: str | None = None,
+    soil_threshold_pct: float | None = None,
+    rain_action: str | None = None,
+    rain_postpone_hours: float | None = None,
 ) -> None:
     """Aggiorna solo i campi passati; stringa vuota = campo svuotato."""
     if notify_service is not None:
@@ -210,6 +256,38 @@ def update_general(
         if value <= 0 or value > 480:
             raise ValueError("Durata massima per zona: tra 1 e 480 minuti")
         cfg[CONF_MAX_MINUTES] = value
+    if weather_entity is not None:
+        cfg[CONF_WEATHER_ENTITY] = _validate_optional_entity(
+            weather_entity, "weather", "Entità meteo"
+        )
+    if rain_skip_enabled is not None:
+        cfg[CONF_RAIN_SKIP_ENABLED] = bool(rain_skip_enabled)
+    if rain_forecast_mm is not None:
+        cfg[CONF_RAIN_FORECAST_MM] = _validate_number(
+            rain_forecast_mm, "Soglia pioggia prevista (mm)", 0, 100
+        )
+    if rain_forecast_hours is not None:
+        cfg[CONF_RAIN_FORECAST_HOURS] = _validate_number(
+            rain_forecast_hours, "Finestra previsione (ore)", 1, 72
+        )
+    if soil_moisture_entity is not None:
+        cfg[CONF_SOIL_MOISTURE_ENTITY] = _validate_optional_entity(
+            soil_moisture_entity, "sensor", "Sensore umidità terreno"
+        )
+    if soil_threshold_pct is not None:
+        cfg[CONF_SOIL_THRESHOLD_PCT] = _validate_number(
+            soil_threshold_pct, "Soglia terreno bagnato (%)", 0, 100
+        )
+    if rain_action is not None:
+        if rain_action not in RAIN_ACTIONS:
+            raise ValueError(
+                f"Azione pioggia non valida: {rain_action} (salta o posticipa)"
+            )
+        cfg[CONF_RAIN_ACTION] = rain_action
+    if rain_postpone_hours is not None:
+        cfg[CONF_RAIN_POSTPONE_HOURS] = _validate_number(
+            rain_postpone_hours, "Posticipo pioggia (ore)", 1, 168
+        )
 
 
 def copy_config(cfg: dict) -> dict:

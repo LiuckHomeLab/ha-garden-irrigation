@@ -61,7 +61,15 @@
         "data": {
           "notify_service": "Notify service (empty = none)",
           "battery_entity": "Timer battery sensor (optional)",
-          "max_minutes_per_zone": "Max minutes per zone"
+          "max_minutes_per_zone": "Max minutes per zone",
+          "rain_skip_enabled": "Rain / wet-soil skip enabled",
+          "weather_entity": "Weather entity (optional)",
+          "rain_forecast_mm": "Forecast rain threshold (mm)",
+          "rain_forecast_hours": "Forecast window (hours)",
+          "soil_moisture_entity": "Soil moisture sensor (optional)",
+          "soil_threshold_pct": "Wet soil above (%)",
+          "rain_action": "When wet: skip or postpone",
+          "rain_postpone_hours": "Postpone by (hours)"
         }
       }
     }
@@ -171,7 +179,7 @@
     },
     "update_general": {
       "name": "General settings",
-      "description": "Notifications, battery and max duration (admins only).",
+      "description": "Notifications, battery, max duration and rain skip (admins only).",
       "fields": {
         "notify_service": {
           "name": "Notify service (empty = none)"
@@ -181,6 +189,30 @@
         },
         "max_minutes_per_zone": {
           "name": "Max duration per zone"
+        },
+        "rain_skip_enabled": {
+          "name": "Rain / wet-soil skip enabled"
+        },
+        "weather_entity": {
+          "name": "Weather entity (optional)"
+        },
+        "rain_forecast_mm": {
+          "name": "Forecast rain threshold (mm)"
+        },
+        "rain_forecast_hours": {
+          "name": "Forecast window (hours)"
+        },
+        "soil_moisture_entity": {
+          "name": "Soil moisture sensor (optional)"
+        },
+        "soil_threshold_pct": {
+          "name": "Wet soil above (%)"
+        },
+        "rain_action": {
+          "name": "When wet: skip or postpone"
+        },
+        "rain_postpone_hours": {
+          "name": "Postpone by (hours)"
         }
       }
     }

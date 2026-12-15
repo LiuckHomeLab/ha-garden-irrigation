@@ -17,6 +17,13 @@ configurati interamente da interfaccia, senza package YAML.
   stato per zona. Interruttore generale *Irrigazione automatica*.
 - Pulsanti e servizi: avvia orario, avvia zona singola, pausa, riprendi,
   zona successiva, annulla, posticipa 10/30 minuti.
+- **Salto pioggia / terreno bagnato** (opzionale, spento di default):
+  prima di un avvio programmato controlla entità meteo (pioggia in corso
+  o prevista sopra soglia mm nella finestra scelta, via
+  `weather.get_forecasts`) e sensore umidità terreno (sopra soglia %);
+  se bagnato **salta** l'orario o lo **posticipa** di N ore, con notifica
+  ⏭️ e motivo in card. Avvio manuale mai bloccato; meteo/sensore non
+  disponibili non bloccano l'irrigazione.
 - Sicurezze: tetto di durata per zona, chiusura di tutte le valvole a
   fine/annulla, watchdog al riavvio di Home Assistant (ciclo interrotto =
   valvole chiuse e avviso), notifiche solo avvio/fine con icona nel titolo.

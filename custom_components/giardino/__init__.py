@@ -188,6 +188,14 @@ def _register_services(hass: HomeAssistant) -> None:
                 notify_service=call.data.get("notify_service"),
                 battery_entity=call.data.get("battery_entity"),
                 max_minutes_per_zone=call.data.get("max_minutes_per_zone"),
+                weather_entity=call.data.get("weather_entity"),
+                rain_skip_enabled=call.data.get("rain_skip_enabled"),
+                rain_forecast_mm=call.data.get("rain_forecast_mm"),
+                rain_forecast_hours=call.data.get("rain_forecast_hours"),
+                soil_moisture_entity=call.data.get("soil_moisture_entity"),
+                soil_threshold_pct=call.data.get("soil_threshold_pct"),
+                rain_action=call.data.get("rain_action"),
+                rain_postpone_hours=call.data.get("rain_postpone_hours"),
             ),
         )
 
@@ -240,6 +248,14 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional("notify_service"): cv.string,
             vol.Optional("battery_entity"): cv.string,
             vol.Optional("max_minutes_per_zone"): vol.Coerce(float),
+            vol.Optional("weather_entity"): cv.string,
+            vol.Optional("rain_skip_enabled"): cv.boolean,
+            vol.Optional("rain_forecast_mm"): vol.Coerce(float),
+            vol.Optional("rain_forecast_hours"): vol.Coerce(float),
+            vol.Optional("soil_moisture_entity"): cv.string,
+            vol.Optional("soil_threshold_pct"): vol.Coerce(float),
+            vol.Optional("rain_action"): vol.In(["salta", "posticipa"]),
+            vol.Optional("rain_postpone_hours"): vol.Coerce(float),
         }),
     )
 
