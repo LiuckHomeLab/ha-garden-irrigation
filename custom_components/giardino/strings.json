@@ -65,5 +65,124 @@
         }
       }
     }
+  },
+  "services": {
+    "add_zone": {
+      "name": "Aggiungi zona",
+      "description": "Aggiunge una zona (solo amministratori).",
+      "fields": {
+        "name": {
+          "name": "Nome zona"
+        },
+        "valve": {
+          "name": "Valvola"
+        }
+      }
+    },
+    "update_zone": {
+      "name": "Modifica zona",
+      "description": "Modifica nome e valvola di una zona (solo amministratori).",
+      "fields": {
+        "zone_id": {
+          "name": "ID zona"
+        },
+        "name": {
+          "name": "Nome zona"
+        },
+        "valve": {
+          "name": "Valvola"
+        }
+      }
+    },
+    "remove_zone": {
+      "name": "Rimuovi zona",
+      "description": "Rimuove una zona e la toglie da tutti gli orari (solo amministratori).",
+      "fields": {
+        "zone_id": {
+          "name": "ID zona"
+        }
+      }
+    },
+    "add_schedule": {
+      "name": "Aggiungi orario",
+      "description": "Aggiunge un orario con durata per zona (solo amministratori).",
+      "fields": {
+        "time": {
+          "name": "Ora di avvio"
+        },
+        "weekdays": {
+          "name": "Giorni (0=lunedì, vuoto=tutti)"
+        },
+        "mode": {
+          "name": "Modalità"
+        },
+        "zones": {
+          "name": "Minuti per zona"
+        },
+        "enabled": {
+          "name": "Attivo"
+        }
+      }
+    },
+    "update_schedule": {
+      "name": "Modifica orario",
+      "description": "Modifica un orario (solo amministratori).",
+      "fields": {
+        "schedule_id": {
+          "name": "ID orario"
+        },
+        "time": {
+          "name": "Ora di avvio"
+        },
+        "weekdays": {
+          "name": "Giorni (0=lunedì, vuoto=tutti)"
+        },
+        "mode": {
+          "name": "Modalità"
+        },
+        "zones": {
+          "name": "Minuti per zona"
+        },
+        "enabled": {
+          "name": "Attivo"
+        }
+      }
+    },
+    "remove_schedule": {
+      "name": "Rimuovi orario",
+      "description": "Rimuove un orario (solo amministratori).",
+      "fields": {
+        "schedule_id": {
+          "name": "ID orario"
+        }
+      }
+    },
+    "set_schedule_enabled": {
+      "name": "Attiva/disattiva orario",
+      "description": "Attiva o disattiva un orario (solo amministratori).",
+      "fields": {
+        "schedule_id": {
+          "name": "ID orario"
+        },
+        "enabled": {
+          "name": "Attivo"
+        }
+      }
+    },
+    "update_general": {
+      "name": "Impostazioni generali",
+      "description": "Notifiche, batteria e durata massima (solo amministratori).",
+      "fields": {
+        "notify_service": {
+          "name": "Servizio notifiche (vuoto = nessuna)"
+        },
+        "battery_entity": {
+          "name": "Sensore batteria timer (vuoto = nessuno)"
+        },
+        "max_minutes_per_zone": {
+          "name": "Durata massima per zona"
+        }
+      }
+    }
   }
 }

@@ -22,7 +22,6 @@ from .const import (
     CONF_SCHEDULES,
     CONF_ZONES,
     DEFAULT_MAX_MINUTES,
-    DEFAULT_NOTIFY_SERVICE,
     DOMAIN,
     EVENT_FINISHED,
     EVENT_INTERRUPTED,
@@ -377,10 +376,19 @@ class GiardinoEngine:
             progress = round(
                 100 * (1 - self._remaining_seconds() / self.cycle["total_seconds"])
             )
+        # Zona corrente anche in pausa (zone_attive è vuota in pausa).
+        zona_corrente: list[str] = []
+        if self.cycle:
+            remaining = [i for i in self.cycle["queue"] if i["remaining"] > 0]
+            if self.cycle["mode"] == MODE_PARALLEL:
+                zona_corrente = [i["name"] for i in remaining]
+            elif remaining:
+                zona_corrente = [remaining[0]["name"]]
         return {
             "master_enabled": self.master,
             "zone": zone_info,
             "zone_attive": [i["name"] for i in self.zone_attive()],
+            "zona_corrente": zona_corrente,
             "tempo_rimanente_minuti": self.tempo_rimanente_min(),
             "progresso_pct": progress,
             "ciclo": self.cycle["label"] if self.cycle else None,
@@ -403,13 +411,23 @@ class GiardinoEngine:
                     "mode": s.get("mode", "sequenza"),
                     "enabled": s.get("enabled", True),
                     "durata_totale_minuti": total_duration_minutes(s),
+                    # Minuti per nome zona (compatibilità) e per zone_id
+                    # (serve alla configurazione in plancia).
                     "zone": {
                         self.zones_by_id.get(zid, {}).get("name", zid): m
+                        for zid, m in (s.get("zones") or {}).items() if m
+                    },
+                    "zone_minuti": {
+                        zid: m
                         for zid, m in (s.get("zones") or {}).items() if m
                     },
                 }
                 for s in self.schedules
             ],
             "battery_entity": self.cfg.get(CONF_BATTERY_ENTITY) or None,
-            "notify_service": self.cfg.get(CONF_NOTIFY_SERVICE) or DEFAULT_NOTIFY_SERVICE,
+            # Valore reale configurato: vuoto = nessuna notifica.
+            "notify_service": self.cfg.get(CONF_NOTIFY_SERVICE) or "",
+            "max_minutes_per_zone": float(
+                self.cfg.get(CONF_MAX_MINUTES) or DEFAULT_MAX_MINUTES
+            ),
         }

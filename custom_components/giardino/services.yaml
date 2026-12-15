@@ -50,3 +50,209 @@ posticipa:
           min: 1
           max: 1440
           unit_of_measurement: min
+add_zone:
+  name: Aggiungi zona
+  description: Aggiunge una zona (solo amministratori). Usato dalla configurazione in plancia.
+  fields:
+    name:
+      name: Nome zona
+      required: true
+      selector:
+        text:
+    valve:
+      name: Valvola
+      required: true
+      selector:
+        entity:
+          domain:
+            - valve
+            - switch
+update_zone:
+  name: Modifica zona
+  description: Modifica nome e valvola di una zona, l'ID resta stabile (solo amministratori).
+  fields:
+    zone_id:
+      name: ID zona
+      required: true
+      selector:
+        text:
+    name:
+      name: Nome zona
+      required: true
+      selector:
+        text:
+    valve:
+      name: Valvola
+      required: true
+      selector:
+        entity:
+          domain:
+            - valve
+            - switch
+remove_zone:
+  name: Rimuovi zona
+  description: Rimuove una zona e la toglie da tutti gli orari (solo amministratori).
+  fields:
+    zone_id:
+      name: ID zona
+      required: true
+      selector:
+        text:
+add_schedule:
+  name: Aggiungi orario
+  description: Aggiunge un orario con durata per zona (solo amministratori).
+  fields:
+    time:
+      name: Ora di avvio
+      required: true
+      example: "22:00"
+      selector:
+        time:
+    weekdays:
+      name: Giorni (0=lunedì … 6=domenica, vuoto=tutti)
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Lunedì
+              value: "0"
+            - label: Martedì
+              value: "1"
+            - label: Mercoledì
+              value: "2"
+            - label: Giovedì
+              value: "3"
+            - label: Venerdì
+              value: "4"
+            - label: Sabato
+              value: "5"
+            - label: Domenica
+              value: "6"
+    mode:
+      name: Modalità
+      required: true
+      selector:
+        select:
+          options:
+            - label: In sequenza
+              value: sequenza
+            - label: Insieme
+              value: insieme
+    zones:
+      name: Minuti per zona (mappa zone_id → minuti, 0=esclusa)
+      required: true
+      example: '{"zona_1": 10, "zona_2": 10}'
+      selector:
+        object:
+    enabled:
+      name: Attivo
+      required: false
+      default: true
+      selector:
+        boolean:
+update_schedule:
+  name: Modifica orario
+  description: Modifica un orario, l'ID resta stabile (solo amministratori).
+  fields:
+    schedule_id:
+      name: ID orario
+      required: true
+      selector:
+        text:
+    time:
+      name: Ora di avvio
+      required: true
+      example: "22:00"
+      selector:
+        time:
+    weekdays:
+      name: Giorni (0=lunedì … 6=domenica, vuoto=tutti)
+      required: false
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Lunedì
+              value: "0"
+            - label: Martedì
+              value: "1"
+            - label: Mercoledì
+              value: "2"
+            - label: Giovedì
+              value: "3"
+            - label: Venerdì
+              value: "4"
+            - label: Sabato
+              value: "5"
+            - label: Domenica
+              value: "6"
+    mode:
+      name: Modalità
+      required: true
+      selector:
+        select:
+          options:
+            - label: In sequenza
+              value: sequenza
+            - label: Insieme
+              value: insieme
+    zones:
+      name: Minuti per zona (mappa zone_id → minuti, 0=esclusa)
+      required: true
+      example: '{"zona_1": 10, "zona_2": 10}'
+      selector:
+        object:
+    enabled:
+      name: Attivo
+      required: false
+      default: true
+      selector:
+        boolean:
+remove_schedule:
+  name: Rimuovi orario
+  description: Rimuove un orario (solo amministratori).
+  fields:
+    schedule_id:
+      name: ID orario
+      required: true
+      selector:
+        text:
+set_schedule_enabled:
+  name: Attiva/disattiva orario
+  description: Attiva o disattiva un orario senza rimuoverlo (solo amministratori).
+  fields:
+    schedule_id:
+      name: ID orario
+      required: true
+      selector:
+        text:
+    enabled:
+      name: Attivo
+      required: true
+      selector:
+        boolean:
+update_general:
+  name: Impostazioni generali
+  description: Modifica notifiche, sensore batteria e durata massima (solo amministratori). Stringa vuota svuota il campo.
+  fields:
+    notify_service:
+      name: Servizio notifiche (vuoto = nessuna)
+      required: false
+      example: notify.famiglia
+      selector:
+        text:
+    battery_entity:
+      name: Sensore batteria timer (vuoto = nessuno)
+      required: false
+      selector:
+        entity:
+          domain: sensor
+    max_minutes_per_zone:
+      name: Durata massima per zona
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: min

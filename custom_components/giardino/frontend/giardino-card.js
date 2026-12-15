@@ -1,42 +1,287 @@
-// Giardino card — custom:giardino-card
+// Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
+const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
+const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
+const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtNext(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso), now = new Date();
+  const giorni = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
+  const ora = d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  const label = d.toDateString() === now.toDateString() ? "Oggi"
+    : d.toDateString() === tomorrow.toDateString() ? "Domani" : giorni[d.getDay()];
+  return `${label} ${ora}`;
+}
+function weekdaysSummary(days) {
+  const d = [...(days || [])].sort((a, b) => a - b);
+  if (!d.length || d.length === 7) return "Tutti i giorni";
+  if (d.join() === "0,1,2,3,4") return "Lun–Ven";
+  if (d.join() === "5,6") return "Sab–Dom";
+  return d.map(i => DAY_SHORT[i]).join(", ");
+}
 
 class GiardinoCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
-    this._entity = this._config.entity || "sensor.giardino_stato";
+    this._entity = this._config.entity || DEFAULT_ENTITY;
+    this._ui = this._ui || { configOpen: false, edit: null, error: null, busy: false };
   }
   set hass(hass) {
     this._hass = hass;
+    // Con un form aperto non ri-renderizzare: si perderebbero i campi.
+    if (this._ui && this._ui.edit) return;
     this._render();
   }
-  getCardSize() { return 5; }
-  static getStubConfig() { return { entity: "sensor.giardino_stato" }; }
+  getCardSize() { return this._ui && this._ui.configOpen ? 12 : 5; }
+  static getStubConfig() { return { entity: DEFAULT_ENTITY }; }
 
   _call(domain, service, data) {
-    this._hass.callService(domain, service, data || {});
+    return this._hass.callService(domain, service, data || {});
   }
-  _esc(s) {
-    return String(s ?? "").replace(/[&<>"']/g, c =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  async _configCall(service, data) {
+    this._ui.busy = true; this._ui.error = null;
+    try {
+      await this._call("giardino", service, data);
+      this._ui.edit = null;
+    } catch (err) {
+      this._ui.error = (err && err.message) || String(err);
+    } finally {
+      this._ui.busy = false;
+      this._render();
+    }
   }
-  _fmtNext(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso), now = new Date();
-    const giorni = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
-    const ora = d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-    const sameDay = d.toDateString() === now.toDateString();
-    const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-    const label = sameDay ? "Oggi" : (d.toDateString() === tomorrow.toDateString() ? "Domani" : giorni[d.getDay()]);
-    return `${label} ${ora}`;
+
+  // -- configurazione --------------------------------------------------
+  _configHtml(a) {
+    const ui = this._ui;
+    const zoneRows = (a.zone || []).map(z => `
+      <div class="g-crow">
+        <div class="g-cmain"><b>${esc(z.name)}</b>
+          <div class="g-csub">${esc(z.valve)}</div></div>
+        <button class="g-iconbtn" data-cfg="edit-zone" data-id="${esc(z.id)}" title="Modifica">✏️</button>
+        <button class="g-iconbtn" data-cfg="del-zone" data-id="${esc(z.id)}" data-name="${esc(z.name)}" title="Elimina">🗑️</button>
+      </div>`).join("");
+    const schedRows = (a.orari || []).map(s => {
+      const minuti = Object.entries(s.zone || {})
+        .map(([nome, m]) => `${esc(nome)}: ${m} min`).join(" · ");
+      return `
+      <div class="g-crow ${s.enabled ? "" : "off"}">
+        <div class="g-cmain"><b>${esc(s.time)}</b> · ${s.mode === "insieme" ? "Insieme" : "In sequenza"}
+          <div class="g-csub">${weekdaysSummary(s.weekdays)}${minuti ? " · " + minuti : ""}</div></div>
+        <button class="g-iconbtn ${s.enabled ? "on" : ""}" data-cfg="toggle-sched" data-id="${esc(s.id)}"
+          data-enabled="${s.enabled ? "1" : ""}" title="${s.enabled ? "Disattiva" : "Attiva"}">⏻</button>
+        <button class="g-iconbtn" data-cfg="edit-sched" data-id="${esc(s.id)}" title="Modifica">✏️</button>
+        <button class="g-iconbtn" data-cfg="del-sched" data-id="${esc(s.id)}" data-name="${esc(s.time)}" title="Elimina">🗑️</button>
+      </div>`;
+    }).join("");
+    return `
+    <div class="g-config">
+      <div class="g-ctitle">🌱 Giardino — Configurazione</div>
+      ${ui.error ? `<div class="g-cerror">⚠️ ${esc(ui.error)}</div>` : ""}
+      <div class="g-csec">Zone</div>
+      ${zoneRows || `<div class="g-csub">Nessuna zona</div>`}
+      ${ui.edit && ui.edit.kind === "zone" ? this._zoneFormHtml() :
+        `<div><button class="g-btn" data-cfg="add-zone">+ Aggiungi zona</button></div>`}
+      <div class="g-csec">Orari</div>
+      ${schedRows || `<div class="g-csub">Nessun orario</div>`}
+      ${ui.edit && ui.edit.kind === "schedule" ? this._scheduleFormHtml(a) :
+        `<div><button class="g-btn" data-cfg="add-sched">+ Aggiungi orario</button></div>`}
+      <div class="g-csec">Generale</div>
+      ${ui.edit && ui.edit.kind === "general" ? this._generalFormHtml() : `
+      <div class="g-crow">
+        <div class="g-cmain">Notifiche<div class="g-csub">${esc(a.notify_service || "Nessuna")}</div></div>
+        <div class="g-cmain">Batteria timer<div class="g-csub">${esc(a.battery_entity || "Nessuna")}</div></div>
+        <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
+      </div>`}
+    </div>`;
+  }
+  _formButtons() {
+    return `<div class="g-cbtns">
+      <button class="g-btn" data-cfg="save" ${this._ui.busy ? "disabled" : ""}>Salva</button>
+      <button class="g-btn ghost" data-cfg="cancel">Annulla</button>
+    </div>`;
+  }
+  _zoneFormHtml() {
+    const e = this._ui.edit;
+    return `<div class="g-cform">
+      <div class="g-csec">${e.id ? "Modifica zona" : "Nuova zona"}</div>
+      <label class="g-clabel">Nome
+        <input class="g-cinput" data-field="name" type="text" value="${esc(e.name)}"></label>
+      <label class="g-clabel">Valvola
+        <div data-picker="valve"></div></label>
+      ${this._formButtons()}
+    </div>`;
+  }
+  _scheduleFormHtml(a) {
+    const e = this._ui.edit;
+    const chips = DAY_LETTERS.map((letter, i) =>
+      `<button class="g-chip ${e.weekdays.includes(i) ? "on" : ""}" data-day="${i}">${letter}</button>`).join("");
+    const minutes = (a.zone || []).map(z => `
+      <label class="g-clabel">${esc(z.name)} minuti
+        <input class="g-cinput" data-minutes="${esc(z.id)}" type="number" min="0" max="480" step="1"
+          value="${esc(e.minutes[z.id] ?? 0)}"></label>`).join("");
+    return `<div class="g-cform">
+      <div class="g-csec">${e.id ? "Modifica orario" : "Nuovo orario"}</div>
+      <div class="g-cgrid">
+        <label class="g-clabel">Ora
+          <input class="g-cinput" data-field="time" type="time" value="${esc(e.time)}"></label>
+        <label class="g-clabel">Modalità
+          <select class="g-cinput" data-field="mode">
+            <option value="sequenza" ${e.mode === "sequenza" ? "selected" : ""}>In sequenza</option>
+            <option value="insieme" ${e.mode === "insieme" ? "selected" : ""}>Insieme</option>
+          </select></label>
+      </div>
+      <div class="g-days">${chips}</div>
+      <div class="g-cgrid">${minutes}</div>
+      ${this._formButtons()}
+    </div>`;
+  }
+  _generalFormHtml() {
+    const e = this._ui.edit;
+    return `<div class="g-cform">
+      <div class="g-csec">Generale</div>
+      <label class="g-clabel">Servizio notifiche (vuoto = nessuna)
+        <input class="g-cinput" data-field="notify_service" type="text"
+          placeholder="notify.famiglia" value="${esc(e.notify_service)}"></label>
+      <label class="g-clabel">Sensore batteria timer
+        <div data-picker="battery_entity"></div></label>
+      <label class="g-clabel">Durata massima per zona (minuti)
+        <input class="g-cinput" data-field="max_minutes_per_zone" type="number"
+          min="1" max="480" step="1" value="${esc(e.max_minutes_per_zone)}"></label>
+      ${this._formButtons()}
+    </div>`;
+  }
+  _mountPickers() {
+    const e = this._ui.edit;
+    if (!e) return;
+    this.querySelectorAll("[data-picker]").forEach(container => {
+      const field = container.dataset.picker;
+      const domains = field === "valve" ? ["valve", "switch"] : ["sensor"];
+      if (customElements.get("ha-entity-picker")) {
+        const picker = document.createElement("ha-entity-picker");
+        picker.hass = this._hass;
+        picker.includeDomains = domains;
+        picker.value = e[field] || "";
+        picker.allowCustomEntity = true;
+        picker.addEventListener("value-changed", ev => { e[field] = ev.detail.value || ""; });
+        container.appendChild(picker);
+      } else {
+        const options = Object.keys(this._hass.states)
+          .filter(id => domains.includes(id.split(".")[0])).sort();
+        container.innerHTML = `
+          <input class="g-cinput" type="text" list="g-dl-${field}" value="${esc(e[field] || "")}"
+            placeholder="${domains[0]}.…">
+          <datalist id="g-dl-${field}">${options.map(id => `<option value="${esc(id)}">`).join("")}</datalist>`;
+        container.querySelector("input").addEventListener("input", ev => { e[field] = ev.target.value; });
+      }
+    });
+  }
+  _bindConfig(a) {
+    const ui = this._ui;
+    this.querySelectorAll("[data-cfg]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const act = btn.dataset.cfg, id = btn.dataset.id;
+        if (act === "add-zone") {
+          ui.edit = { kind: "zone", id: null, name: "", valve: "" };
+        } else if (act === "edit-zone") {
+          const z = (a.zone || []).find(x => x.id === id);
+          ui.edit = { kind: "zone", id, name: z.name, valve: z.valve };
+        } else if (act === "del-zone") {
+          if (!confirm(`Eliminare la zona "${btn.dataset.name}"? Verrà tolta anche dagli orari.`)) return;
+          return this._configCall("remove_zone", { zone_id: id });
+        } else if (act === "add-sched") {
+          ui.edit = { kind: "schedule", id: null, time: "22:00", mode: "sequenza",
+            weekdays: [0, 1, 2, 3, 4, 5, 6], minutes: {}, enabled: true };
+        } else if (act === "edit-sched") {
+          const s = (a.orari || []).find(x => x.id === id);
+          ui.edit = { kind: "schedule", id, time: s.time, mode: s.mode,
+            weekdays: (s.weekdays && s.weekdays.length) ? [...s.weekdays] : [0,1,2,3,4,5,6], minutes: { ...(s.zone_minuti || {}) },
+            enabled: s.enabled !== false };
+        } else if (act === "del-sched") {
+          if (!confirm(`Eliminare l'orario delle ${btn.dataset.name}?`)) return;
+          return this._configCall("remove_schedule", { schedule_id: id });
+        } else if (act === "toggle-sched") {
+          return this._configCall("set_schedule_enabled",
+            { schedule_id: id, enabled: !btn.dataset.enabled });
+        } else if (act === "edit-general") {
+          ui.edit = { kind: "general", notify_service: a.notify_service || "",
+            battery_entity: a.battery_entity || "",
+            max_minutes_per_zone: a.max_minutes_per_zone ?? 240 };
+        } else if (act === "cancel") {
+          ui.edit = null; ui.error = null;
+        } else if (act === "save") {
+          return this._saveEdit();
+        }
+        ui.error = null;
+        this._render();
+      });
+    });
+    this.querySelectorAll("[data-field]").forEach(input => {
+      input.addEventListener("input", () => { ui.edit[input.dataset.field] = input.value; });
+      input.addEventListener("change", () => { ui.edit[input.dataset.field] = input.value; });
+    });
+    this.querySelectorAll("[data-minutes]").forEach(input => {
+      input.addEventListener("input", () => {
+        ui.edit.minutes[input.dataset.minutes] = Number(input.value || 0);
+      });
+    });
+    this.querySelectorAll("[data-day]").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const day = Number(chip.dataset.day);
+        const days = ui.edit.weekdays;
+        ui.edit.weekdays = days.includes(day)
+          ? days.filter(d => d !== day) : [...days, day].sort((x, y) => x - y);
+        this._render();
+      });
+    });
+    this._mountPickers();
+  }
+  _saveEdit() {
+    const e = this._ui.edit;
+    if (!e) return;
+    if (e.kind === "zone") {
+      if (!e.name.trim() || !e.valve) {
+        this._ui.error = "Nome e valvola sono obbligatori"; this._render(); return;
+      }
+      return this._configCall(e.id ? "update_zone" : "add_zone",
+        e.id ? { zone_id: e.id, name: e.name.trim(), valve: e.valve }
+             : { name: e.name.trim(), valve: e.valve });
+    }
+    if (e.kind === "schedule") {
+      if (!e.weekdays.length) {
+        this._ui.error = "Seleziona almeno un giorno"; this._render(); return;
+      }
+      const zones = {};
+      Object.entries(e.minutes).forEach(([zid, m]) => { if (Number(m) > 0) zones[zid] = Number(m); });
+      if (!Object.keys(zones).length) {
+        this._ui.error = "Almeno una zona con minuti > 0"; this._render(); return;
+      }
+      const data = { time: e.time, weekdays: e.weekdays, mode: e.mode,
+        zones, enabled: e.enabled !== false };
+      return this._configCall(e.id ? "update_schedule" : "add_schedule",
+        e.id ? { schedule_id: e.id, ...data } : data);
+    }
+    if (e.kind === "general") {
+      return this._configCall("update_general", {
+        notify_service: (e.notify_service || "").trim(),
+        battery_entity: e.battery_entity || "",
+        max_minutes_per_zone: Number(e.max_minutes_per_zone || 240),
+      });
+    }
   }
 
   _render() {
     if (!this._hass) return;
     const st = this._hass.states[this._entity];
     if (!st) {
-      this.innerHTML = `<ha-card><div style="padding:16px">Entità ${this._esc(this._entity)} non trovata</div></ha-card>`;
+      this.innerHTML = `<ha-card><div style="padding:16px">Entità ${esc(this._entity)} non trovata</div></ha-card>`;
       return;
     }
     const a = st.attributes || {};
@@ -48,13 +293,13 @@ class GiardinoCard extends HTMLElement {
     const zone = (a.zone || []).map(z => `
       <div class="g-zone ${z.active ? "active" : ""}">
         <span class="g-dot"></span>
-        <span class="g-zone-name">${this._esc(z.name)}</span>
+        <span class="g-zone-name">${esc(z.name)}</span>
         <span class="g-zone-state">${z.active ? "In irrigazione" :
           (z.valve_state === "unavailable" || z.valve_state === "unknown" ? "Non disponibile" : "In attesa")}</span>
       </div>`).join("");
     const progress = a.progresso_pct != null ? `
       <div class="g-progress"><div style="width:${a.progresso_pct}%"></div></div>
-      <div class="g-progress-label">${this._esc((a.zone_attive || []).join(", ") || a.ciclo || "")}
+      <div class="g-progress-label">${esc((a.zone_attive || []).join(", ") || a.ciclo || "")}
         · ${a.tempo_rimanente_minuti} min rimanenti</div>` : "";
 
     this.innerHTML = `
@@ -89,21 +334,51 @@ class GiardinoCard extends HTMLElement {
       .g-action.primary{background:var(--success-color,#2e7d32);color:#fff}
       .g-action.danger{background:rgba(219,68,55,.14);color:var(--error-color,#c62828)}
       .g-action:disabled{opacity:.4;cursor:default}
-      .g-foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;
+      .g-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;
         font-size:12px;color:var(--secondary-text-color)}
       .g-toggle{border:0;border-radius:99px;padding:7px 12px;font:inherit;font-size:12px;font-weight:650;
         cursor:pointer;background:var(--secondary-background-color);color:var(--primary-text-color)}
       .g-toggle.on{background:rgba(60,170,110,.15);color:var(--success-color,#278653)}
+      .g-config{border-top:1px solid var(--divider-color);padding:16px 20px 20px;display:grid;gap:10px}
+      .g-ctitle{font-weight:800;font-size:17px}
+      .g-csec{font-weight:700;margin-top:6px}
+      .g-crow{display:flex;justify-content:space-between;align-items:center;gap:8px;
+        background:var(--secondary-background-color);border-radius:14px;padding:12px}
+      .g-crow.off{opacity:.55}
+      .g-cmain{flex:1;min-width:0}
+      .g-csub{font-size:13px;color:var(--secondary-text-color);overflow-wrap:anywhere}
+      .g-cerror{background:rgba(219,68,55,.14);color:var(--error-color,#c62828);
+        border-radius:12px;padding:10px 12px;font-size:13px}
+      .g-iconbtn{border:0;background:transparent;font-size:17px;cursor:pointer;padding:6px;
+        color:var(--secondary-text-color);flex:none}
+      .g-iconbtn.on{color:var(--success-color,#4caf50)}
+      .g-btn{border:0;background:var(--success-color,#2e7d32);color:#fff;border-radius:999px;
+        padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+      .g-btn.ghost{background:var(--secondary-background-color);color:var(--primary-text-color)}
+      .g-btn:disabled{opacity:.5}
+      .g-cform{display:grid;gap:12px;background:var(--secondary-background-color);
+        border-radius:14px;padding:14px}
+      .g-cgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .g-clabel{display:grid;gap:6px;font-size:13px;color:var(--secondary-text-color)}
+      .g-cinput{background:var(--ha-card-background,var(--card-background-color));
+        color:var(--primary-text-color);border:1px solid var(--divider-color);
+        border-radius:12px;padding:10px;font:inherit;width:100%;box-sizing:border-box}
+      .g-days{display:flex;gap:6px;flex-wrap:wrap}
+      .g-chip{width:36px;height:36px;border:0;border-radius:50%;cursor:pointer;font:inherit;
+        font-weight:700;background:var(--ha-card-background,var(--card-background-color));
+        color:var(--secondary-text-color);opacity:.65}
+      .g-chip.on{background:var(--success-color,#2e7d32);color:#fff;opacity:1}
+      .g-cbtns{display:flex;gap:8px}
     </style>
     <div class="g-card">
       <div class="g-hero">
         <div class="g-head">
           <div class="g-title">🌱 Irrigazione</div>
-          <span class="g-pill ${running ? "on" : paused ? "pause" : ""}">${this._esc(stato)}</span>
+          <span class="g-pill ${running ? "on" : paused ? "pause" : ""}">${esc(stato)}</span>
         </div>
         <div class="g-next">
           <div class="lbl">PROSSIMA IRRIGAZIONE</div>
-          <div class="val">${a.master_enabled ? this._fmtNext(a.prossima_irrigazione) : "Disattivata"}</div>
+          <div class="val">${a.master_enabled ? fmtNext(a.prossima_irrigazione) : "Disattivata"}</div>
           ${prossimo && a.master_enabled ? `<div class="sub">${prossimo.mode === "insieme" ? "Insieme" : "In sequenza"} · ${prossimo.durata_totale_minuti} min totali</div>` : ""}
         </div>
         ${progress}
@@ -123,9 +398,12 @@ class GiardinoCard extends HTMLElement {
         <div class="g-foot">
           <button class="g-toggle ${a.master_enabled ? "on" : ""}" data-act="master">
             Automatica ${a.master_enabled ? "attiva" : "spenta"}</button>
-          ${battery ? `<span>🔋 ${this._esc(battery.state)}%</span>` : ""}
+          ${battery ? `<span>🔋 ${esc(battery.state)}%</span>` : ""}
+          <button class="g-toggle ${this._ui.configOpen ? "on" : ""}" data-act="config">
+            ⚙️ Configurazione</button>
         </div>
       </div>
+      ${this._ui.configOpen ? this._configHtml(a) : ""}
     </div>`;
 
     this.querySelectorAll("[data-act]").forEach(btn => {
@@ -140,15 +418,95 @@ class GiardinoCard extends HTMLElement {
         else if (act === "master")
           this._call("switch", a.master_enabled ? "turn_off" : "turn_on",
             { entity_id: "switch.giardino_irrigazione_automatica" });
+        else if (act === "config") {
+          this._ui.configOpen = !this._ui.configOpen;
+          if (!this._ui.configOpen) { this._ui.edit = null; this._ui.error = null; }
+          this._render();
+        }
       });
     });
+    if (this._ui.configOpen) this._bindConfig(a);
   }
 }
 customElements.define("giardino-card", GiardinoCard);
+
+class GiardinoSummaryCard extends HTMLElement {
+  setConfig(config) {
+    this._config = config || {};
+    this._entity = this._config.entity || DEFAULT_ENTITY;
+    this._path = this._config.navigation_path || "/stanze-giardino/0";
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+  getCardSize() { return 1; }
+  static getStubConfig() { return { entity: DEFAULT_ENTITY }; }
+
+  _render() {
+    if (!this._hass) return;
+    const st = this._hass.states[this._entity];
+    let color = "#9e9e9e", sub = "Non disponibile";
+    if (st) {
+      const a = st.attributes || {};
+      const zona = (a.zona_corrente && a.zona_corrente.length)
+        ? a.zona_corrente.join(", ")
+        : (a.zone_attive || []).join(", ");
+      if (st.state === "Disattivata" || !a.master_enabled) {
+        color = "#9e9e9e"; sub = "Disattivata";
+      } else if (st.state === "In corso" || st.state === "In esecuzione") {
+        color = "#4caf50";
+        sub = `${zona || "In corso"} • ${a.tempo_rimanente_minuti ?? 0} min rimanenti`;
+      } else if (st.state === "In pausa") {
+        color = "#ff9800";
+        sub = `In pausa${zona ? " • " + zona : ""}`;
+      } else if (st.state === "Posticipata") {
+        color = "#2196f3";
+        sub = `Posticipata • riparte ${fmtNext(a.prossima_irrigazione).toLowerCase()}`;
+      } else {
+        color = "#2196f3";
+        sub = a.prossima_irrigazione
+          ? `Prossima irrigazione: ${fmtNext(a.prossima_irrigazione).toLowerCase()}`
+          : "In attesa";
+      }
+    }
+    this.innerHTML = `
+    <style>
+      .gs-card{display:flex;gap:12px;align-items:center;cursor:pointer;border-radius:16px;
+        padding:12px;background:var(--ha-card-background,var(--card-background-color));
+        border:1px solid var(--divider-color);box-shadow:var(--ha-card-box-shadow,none);
+        color:var(--primary-text-color);font-family:var(--primary-font-family,Arial,sans-serif)}
+      .gs-icon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+        font-size:24px;background:var(--secondary-background-color);flex:none}
+      .gs-title{font-weight:700;font-size:14px}
+      .gs-sub{font-size:13px;color:var(--secondary-text-color)}
+    </style>
+    <div class="gs-card" role="button" title="Apri Giardino">
+      <div class="gs-icon" style="color:${color}">💧</div>
+      <div>
+        <div class="gs-title">Irrigazione</div>
+        <div class="gs-sub">${esc(sub)}</div>
+      </div>
+    </div>`;
+    this.querySelector(".gs-card").addEventListener("click", () => {
+      history.pushState(null, "", this._path);
+      window.dispatchEvent(new CustomEvent("location-changed"));
+    });
+  }
+}
+customElements.define("giardino-summary-card", GiardinoSummaryCard);
+
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "giardino-card",
-  name: "Giardino",
-  description: "Centralina irrigazione: stato, zone, prossima irrigazione e comandi.",
-});
+window.customCards.push(
+  {
+    type: "giardino-card",
+    name: "Giardino",
+    description: "Centralina irrigazione: stato, zone, prossima irrigazione, comandi e configurazione.",
+  },
+  {
+    type: "giardino-summary-card",
+    name: "Giardino (riepilogo)",
+    description: "Card compatta irrigazione per la Home: stato a colpo d'occhio, tocco per aprire la plancia Giardino.",
+  }
+);
 console.info(`%c GIARDINO-CARD %c v${VERSION} `, "background:#2e7d32;color:#fff", "");

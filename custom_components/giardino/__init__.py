@@ -9,10 +9,12 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 
-from .const import DOMAIN, VERSION
-from .engine import GiardinoEngine
+from . import config_ops
+from .const import DOMAIN, MODE_PARALLEL, MODE_SEQUENTIAL, VERSION
+from .engine import GiardinoEngine, effective_config
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.BUTTON]
@@ -91,6 +93,154 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "posticipa", posticipa,
         schema=vol.Schema({vol.Optional("minutes", default=30): vol.Coerce(int)}),
+    )
+
+
+    # -- configurazione da plancia (servizi admin) ----------------------
+    async def _check_admin(call: ServiceCall) -> None:
+        """Solo amministratori; le chiamate di sistema senza utente passano."""
+        user_id = call.context.user_id
+        if not user_id:
+            return
+        user = await hass.auth.async_get_user(user_id)
+        if user is not None and not user.is_admin:
+            raise Unauthorized("Servizio riservato agli amministratori")
+
+    async def _apply_config(call: ServiceCall, mutate) -> None:
+        """Applica una modifica alla copia completa e salva in options.
+
+        Stessa fonte di verità dell'options flow: options contiene sempre
+        la copia completa, così un campo svuotato resta svuotato. Il
+        salvataggio fa scattare l'update listener, che ricarica l'entry.
+        """
+        await _check_admin(call)
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("Giardino non è configurato")
+        entry = entries[0]  # istanza singola
+        cfg = config_ops.copy_config(effective_config(entry))
+        try:
+            mutate(cfg)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        hass.config_entries.async_update_entry(entry, options=cfg)
+
+    async def add_zone(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.add_zone(cfg, call.data["name"], call.data["valve"]),
+        )
+
+    async def update_zone(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.update_zone(
+                cfg, call.data["zone_id"], call.data["name"], call.data["valve"]
+            ),
+        )
+
+    async def remove_zone(call: ServiceCall) -> None:
+        await _apply_config(
+            call, lambda cfg: config_ops.remove_zone(cfg, call.data["zone_id"])
+        )
+
+    def _schedule_args(call: ServiceCall) -> dict:
+        return {
+            "time": call.data["time"],
+            "weekdays": call.data.get("weekdays") or [],
+            "mode": call.data["mode"],
+            "zones": call.data.get("zones") or {},
+            "enabled": call.data.get("enabled", True),
+        }
+
+    async def add_schedule(call: ServiceCall) -> None:
+        await _apply_config(
+            call, lambda cfg: config_ops.add_schedule(cfg, **_schedule_args(call))
+        )
+
+    async def update_schedule(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.update_schedule(
+                cfg, call.data["schedule_id"], **_schedule_args(call)
+            ),
+        )
+
+    async def remove_schedule(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.remove_schedule(cfg, call.data["schedule_id"]),
+        )
+
+    async def set_schedule_enabled(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.set_schedule_enabled(
+                cfg, call.data["schedule_id"], call.data["enabled"]
+            ),
+        )
+
+    async def update_general(call: ServiceCall) -> None:
+        await _apply_config(
+            call,
+            lambda cfg: config_ops.update_general(
+                cfg,
+                notify_service=call.data.get("notify_service"),
+                battery_entity=call.data.get("battery_entity"),
+                max_minutes_per_zone=call.data.get("max_minutes_per_zone"),
+            ),
+        )
+
+    _schedule_schema = {
+        vol.Required("time"): cv.string,
+        vol.Optional("weekdays", default=list): vol.All(
+            cv.ensure_list, [vol.Coerce(int)]
+        ),
+        vol.Required("mode"): vol.In([MODE_PARALLEL, MODE_SEQUENTIAL]),
+        vol.Required("zones"): {cv.string: vol.Coerce(float)},
+        vol.Optional("enabled", default=True): cv.boolean,
+    }
+    hass.services.async_register(
+        DOMAIN, "add_zone", add_zone,
+        schema=vol.Schema({vol.Required("name"): cv.string, vol.Required("valve"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN, "update_zone", update_zone,
+        schema=vol.Schema({
+            vol.Required("zone_id"): cv.string,
+            vol.Required("name"): cv.string,
+            vol.Required("valve"): cv.string,
+        }),
+    )
+    hass.services.async_register(
+        DOMAIN, "remove_zone", remove_zone,
+        schema=vol.Schema({vol.Required("zone_id"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN, "add_schedule", add_schedule, schema=vol.Schema(_schedule_schema)
+    )
+    hass.services.async_register(
+        DOMAIN, "update_schedule", update_schedule,
+        schema=vol.Schema({vol.Required("schedule_id"): cv.string, **_schedule_schema}),
+    )
+    hass.services.async_register(
+        DOMAIN, "remove_schedule", remove_schedule,
+        schema=vol.Schema({vol.Required("schedule_id"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN, "set_schedule_enabled", set_schedule_enabled,
+        schema=vol.Schema({
+            vol.Required("schedule_id"): cv.string,
+            vol.Required("enabled"): cv.boolean,
+        }),
+    )
+    hass.services.async_register(
+        DOMAIN, "update_general", update_general,
+        schema=vol.Schema({
+            vol.Optional("notify_service"): cv.string,
+            vol.Optional("battery_entity"): cv.string,
+            vol.Optional("max_minutes_per_zone"): vol.Coerce(float),
+        }),
     )
 
 

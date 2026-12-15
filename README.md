@@ -20,7 +20,10 @@ configurati interamente da interfaccia, senza package YAML.
 - Sicurezze: tetto di durata per zona, chiusura di tutte le valvole a
   fine/annulla, watchdog al riavvio di Home Assistant (ciclo interrotto =
   valvole chiuse e avviso), notifiche solo avvio/fine con icona nel titolo.
-- Card Lovelace inclusa: `custom:giardino-card`.
+- Card Lovelace incluse: `custom:giardino-card` (con sezione
+  ⚙️ **Configurazione** in plancia: zone, orari e impostazioni generali
+  senza passare da *Configura*) e `custom:giardino-summary-card`
+  (compatta, per la Home, icona colorata per stato).
 
 ## Installazione
 
@@ -34,7 +37,15 @@ batteria opzionale. Altre zone e orari da *Configura*.
 
 ```yaml
 type: custom:giardino-card
-entity: sensor.giardino_stato
+entity: sensor.giardino_irrigazione_stato
+```
+
+Card compatta per la Home (tocco = apre la plancia Giardino):
+
+```yaml
+type: custom:giardino-summary-card
+entity: sensor.giardino_irrigazione_stato
+navigation_path: /stanze-giardino/0  # opzionale
 ```
 
 ## Servizi
@@ -42,3 +53,9 @@ entity: sensor.giardino_stato
 `giardino.avvia_orario`, `giardino.avvia_zona` (zone_id, minutes),
 `giardino.pausa`, `giardino.riprendi`, `giardino.zona_successiva`,
 `giardino.annulla`, `giardino.posticipa` (minutes).
+
+Servizi di configurazione (solo amministratori, usati dalla card):
+`giardino.add_zone`, `giardino.update_zone`, `giardino.remove_zone`,
+`giardino.add_schedule`, `giardino.update_schedule`,
+`giardino.remove_schedule`, `giardino.set_schedule_enabled`,
+`giardino.update_general`.

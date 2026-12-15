@@ -65,5 +65,124 @@
         }
       }
     }
+  },
+  "services": {
+    "add_zone": {
+      "name": "Add zone",
+      "description": "Adds a zone (admins only).",
+      "fields": {
+        "name": {
+          "name": "Zone name"
+        },
+        "valve": {
+          "name": "Valve"
+        }
+      }
+    },
+    "update_zone": {
+      "name": "Update zone",
+      "description": "Updates a zone name and valve (admins only).",
+      "fields": {
+        "zone_id": {
+          "name": "Zone ID"
+        },
+        "name": {
+          "name": "Zone name"
+        },
+        "valve": {
+          "name": "Valve"
+        }
+      }
+    },
+    "remove_zone": {
+      "name": "Remove zone",
+      "description": "Removes a zone from all schedules too (admins only).",
+      "fields": {
+        "zone_id": {
+          "name": "Zone ID"
+        }
+      }
+    },
+    "add_schedule": {
+      "name": "Add schedule",
+      "description": "Adds a schedule with per-zone durations (admins only).",
+      "fields": {
+        "time": {
+          "name": "Start time"
+        },
+        "weekdays": {
+          "name": "Weekdays (0=Monday, empty=all)"
+        },
+        "mode": {
+          "name": "Mode"
+        },
+        "zones": {
+          "name": "Minutes per zone"
+        },
+        "enabled": {
+          "name": "Enabled"
+        }
+      }
+    },
+    "update_schedule": {
+      "name": "Update schedule",
+      "description": "Updates a schedule (admins only).",
+      "fields": {
+        "schedule_id": {
+          "name": "Schedule ID"
+        },
+        "time": {
+          "name": "Start time"
+        },
+        "weekdays": {
+          "name": "Weekdays (0=Monday, empty=all)"
+        },
+        "mode": {
+          "name": "Mode"
+        },
+        "zones": {
+          "name": "Minutes per zone"
+        },
+        "enabled": {
+          "name": "Enabled"
+        }
+      }
+    },
+    "remove_schedule": {
+      "name": "Remove schedule",
+      "description": "Removes a schedule (admins only).",
+      "fields": {
+        "schedule_id": {
+          "name": "Schedule ID"
+        }
+      }
+    },
+    "set_schedule_enabled": {
+      "name": "Enable/disable schedule",
+      "description": "Enables or disables a schedule (admins only).",
+      "fields": {
+        "schedule_id": {
+          "name": "Schedule ID"
+        },
+        "enabled": {
+          "name": "Enabled"
+        }
+      }
+    },
+    "update_general": {
+      "name": "General settings",
+      "description": "Notifications, battery and max duration (admins only).",
+      "fields": {
+        "notify_service": {
+          "name": "Notify service (empty = none)"
+        },
+        "battery_entity": {
+          "name": "Timer battery sensor (empty = none)"
+        },
+        "max_minutes_per_zone": {
+          "name": "Max duration per zone"
+        }
+      }
+    }
   }
 }

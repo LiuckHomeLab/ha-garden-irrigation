@@ -1,0 +1,88 @@
+"""Test operazioni di configurazione Giardino, fuori da Home Assistant."""
+
+import pathlib
+import sys
+
+sys.path.insert(
+    0, str(pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "giardino")
+)
+
+import config_ops as ops  # noqa: E402
+
+
+def base_cfg():
+    return {
+        "notify_service": "notify.famiglia",
+        "battery_entity": "sensor.timer_battery",
+        "zones": [
+            {"id": "zona_1", "name": "Zona 1", "valve": "valve.a"},
+            {"id": "zona_2", "name": "Zona 2", "valve": "valve.b"},
+        ],
+        "schedules": [
+            {
+                "id": "sera", "time": "22:00", "weekdays": list(range(7)),
+                "mode": "sequenza", "enabled": True,
+                "zones": {"zona_1": 10, "zona_2": 10},
+            }
+        ],
+        "master_enabled": False,
+        "max_minutes_per_zone": 240,
+    }
+
+
+def expect_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError("atteso ValueError")
+
+
+def test_add_update_remove_zone():
+    cfg = base_cfg()
+    zone = ops.add_zone(cfg, "Orto", "switch.orto")
+    assert zone["id"] == "orto"
+    dup = ops.add_zone(cfg, "Orto", "valve.c")
+    assert dup["id"] == "orto_2"
+    ops.update_zone(cfg, "orto", "Orto grande", "valve.orto")
+    assert cfg["zones"][2] == {"id": "orto", "name": "Orto grande", "valve": "valve.orto"}
+    ops.remove_zone(cfg, "zona_1")
+    assert cfg["schedules"][0]["zones"] == {"zona_2": 10}  # pulizia orari
+    expect_error(lambda: ops.add_zone(cfg, "X", "light.x"))
+    expect_error(lambda: ops.add_zone(cfg, " ", "valve.x"))
+    expect_error(lambda: ops.remove_zone(cfg, "inesistente"))
+
+
+def test_schedule_crud_and_validation():
+    cfg = base_cfg()
+    sched = ops.add_schedule(cfg, "05:00", [0, 1, 2, 3, 4], "insieme",
+                             {"zona_1": 5, "zona_2": 0})
+    assert sched["zones"] == {"zona_1": 5.0}  # 0 = esclusa
+    sid = sched["id"]
+    ops.update_schedule(cfg, sid, "06:30:00", [], "sequenza",
+                        {"zona_1": 5, "zona_2": 15}, enabled=False)
+    updated = cfg["schedules"][-1]
+    assert updated["id"] == sid and updated["time"] == "06:30"
+    assert updated["enabled"] is False and updated["weekdays"] == []
+    ops.set_schedule_enabled(cfg, sid, True)
+    assert cfg["schedules"][-1]["enabled"] is True
+    ops.remove_schedule(cfg, sid)
+    assert len(cfg["schedules"]) == 1
+    expect_error(lambda: ops.add_schedule(cfg, "25:00", [], "sequenza", {"zona_1": 5}))
+    expect_error(lambda: ops.add_schedule(cfg, "05:00", [7], "sequenza", {"zona_1": 5}))
+    expect_error(lambda: ops.add_schedule(cfg, "05:00", [], "parallelo", {"zona_1": 5}))
+    expect_error(lambda: ops.add_schedule(cfg, "05:00", [], "sequenza", {"zona_1": -1}))
+    expect_error(lambda: ops.add_schedule(cfg, "05:00", [], "sequenza", {"zona_9": 5}))
+    expect_error(lambda: ops.add_schedule(cfg, "05:00", [], "sequenza", {"zona_1": 0}))
+
+
+def test_update_general_cleared_stays_cleared():
+    cfg = base_cfg()
+    ops.update_general(cfg, notify_service="", battery_entity="")
+    assert cfg["notify_service"] == "" and cfg["battery_entity"] == ""
+    ops.update_general(cfg, max_minutes_per_zone=60)
+    assert cfg["max_minutes_per_zone"] == 60
+    assert cfg["notify_service"] == ""  # non toccato, non risorge
+    expect_error(lambda: ops.update_general(cfg, notify_service="famiglia"))
+    expect_error(lambda: ops.update_general(cfg, battery_entity="valve.x"))
+    expect_error(lambda: ops.update_general(cfg, max_minutes_per_zone=0))
