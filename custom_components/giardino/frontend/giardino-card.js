@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.5";
+const VERSION = "0.1.6";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -538,7 +538,7 @@ class GiardinoSummaryCard extends HTMLElement {
         border:0;box-shadow:var(--ha-card-box-shadow,none);
         color:var(--primary-text-color);font-family:var(--primary-font-family,Arial,sans-serif)}
       .gs-icon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
-        font-size:24px;background:var(--secondary-background-color);flex:none}
+        font-size:24px;background:transparent;flex:none}
       .gs-title{font-weight:700;font-size:14px}
       .gs-sub{font-size:13px;color:var(--secondary-text-color)}
     </style>
