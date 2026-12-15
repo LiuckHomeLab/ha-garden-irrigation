@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -543,7 +543,7 @@ class GiardinoSummaryCard extends HTMLElement {
       .gs-sub{font-size:13px;color:var(--secondary-text-color)}
     </style>
     <div class="gs-card" role="button" title="Apri Giardino">
-      <div class="gs-icon" style="color:${color}">💧</div>
+      <div class="gs-icon"><svg viewBox="0 0 24 24" width="26" height="26"><path fill="${color}" d="M12 2.7c3.2 4.1 6.5 8.3 6.5 11.8a6.5 6.5 0 1 1-13 0C5.5 11 8.8 6.8 12 2.7z"/></svg></div>
       <div>
         <div class="gs-title">Irrigazione</div>
         <div class="gs-sub">${esc(sub)}</div>
