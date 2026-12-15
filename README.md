@@ -1,1 +1,44 @@
-# ha-garden-irrigation
+# Giardino
+
+Centralina di irrigazione per Home Assistant: zone e orari variabili,
+configurati interamente da interfaccia, senza package YAML.
+
+![Card Giardino](docs/images/card-giardino.png)
+<!-- TODO prima della release: screenshot reale della card in docs/images/card-giardino.png -->
+
+## Funzioni
+
+- **Zone variabili**: aggiungi/rimuovi zone da *Configura* (nome + valvola).
+- **Orari variabili**: ora, giorni della settimana, modalità **insieme**
+  (tutte le zone partono insieme, ognuna si chiude alla sua durata) o
+  **in sequenza** (una alla volta, in ordine). La **durata sta nell'orario**:
+  la stessa zona può irrigare 10 minuti la sera e 5 la mattina.
+- Sensori: stato, zona corrente, tempo rimanente, prossima irrigazione,
+  stato per zona. Interruttore generale *Irrigazione automatica*.
+- Pulsanti e servizi: avvia orario, avvia zona singola, pausa, riprendi,
+  zona successiva, annulla, posticipa 10/30 minuti.
+- Sicurezze: tetto di durata per zona, chiusura di tutte le valvole a
+  fine/annulla, watchdog al riavvio di Home Assistant (ciclo interrotto =
+  valvole chiuse e avviso), notifiche solo avvio/fine con icona nel titolo.
+- Card Lovelace inclusa: `custom:giardino-card`.
+
+## Installazione
+
+Dal Marketplace/HACS aggiungendo questo repository, oppure copia manuale di
+`custom_components/giardino` in `/config/custom_components/`. Poi
+*Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Giardino*:
+prima zona, servizio notifiche (predefinito `notify.famiglia`) e sensore
+batteria opzionale. Altre zone e orari da *Configura*.
+
+## Card
+
+```yaml
+type: custom:giardino-card
+entity: sensor.giardino_stato
+```
+
+## Servizi
+
+`giardino.avvia_orario`, `giardino.avvia_zona` (zone_id, minutes),
+`giardino.pausa`, `giardino.riprendi`, `giardino.zona_successiva`,
+`giardino.annulla`, `giardino.posticipa` (minutes).

@@ -1,0 +1,69 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Giardino",
+        "description": "First zone and general settings. More zones and schedules via Configure.",
+        "data": {
+          "name": "First zone name",
+          "valve": "Valve",
+          "notify_service": "Notify service (empty = none)",
+          "battery_entity": "Timer battery sensor (optional)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Giardino is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Giardino",
+        "menu_options": {
+          "add_zone": "Add zone",
+          "remove_zone": "Remove zone",
+          "add_schedule": "Add schedule",
+          "remove_schedule": "Remove schedule",
+          "general": "General settings"
+        }
+      },
+      "add_zone": {
+        "title": "Add zone",
+        "data": {
+          "name": "Zone name",
+          "valve": "Valve"
+        }
+      },
+      "remove_zone": {
+        "title": "Remove zone",
+        "data": {
+          "zone_id": "Zone"
+        }
+      },
+      "add_schedule": {
+        "title": "Add schedule",
+        "description": "Minutes per zone in this schedule (0 = excluded). Fields: {zone}",
+        "data": {
+          "time": "Start time",
+          "weekdays": "Weekdays",
+          "mode": "Mode"
+        }
+      },
+      "remove_schedule": {
+        "title": "Remove schedule",
+        "data": {
+          "schedule_id": "Schedule"
+        }
+      },
+      "general": {
+        "title": "General settings",
+        "data": {
+          "notify_service": "Notify service (empty = none)",
+          "battery_entity": "Timer battery sensor (optional)",
+          "max_minutes_per_zone": "Max minutes per zone"
+        }
+      }
+    }
+  }
+}

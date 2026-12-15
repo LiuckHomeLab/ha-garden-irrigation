@@ -1,0 +1,69 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Giardino",
+        "description": "Prima zona e impostazioni generali. Altre zone e orari si aggiungono da Configura.",
+        "data": {
+          "name": "Nome prima zona",
+          "valve": "Valvola",
+          "notify_service": "Servizio notifiche (vuoto = nessuna)",
+          "battery_entity": "Sensore batteria timer (opzionale)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Giardino è già configurato."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Giardino",
+        "menu_options": {
+          "add_zone": "Aggiungi zona",
+          "remove_zone": "Rimuovi zona",
+          "add_schedule": "Aggiungi orario",
+          "remove_schedule": "Rimuovi orario",
+          "general": "Impostazioni generali"
+        }
+      },
+      "add_zone": {
+        "title": "Aggiungi zona",
+        "data": {
+          "name": "Nome zona",
+          "valve": "Valvola"
+        }
+      },
+      "remove_zone": {
+        "title": "Rimuovi zona",
+        "data": {
+          "zone_id": "Zona"
+        }
+      },
+      "add_schedule": {
+        "title": "Aggiungi orario",
+        "description": "Durata in minuti per zona in questo orario (0 = zona esclusa). Campi: {zone}",
+        "data": {
+          "time": "Ora di avvio",
+          "weekdays": "Giorni",
+          "mode": "Modalità"
+        }
+      },
+      "remove_schedule": {
+        "title": "Rimuovi orario",
+        "data": {
+          "schedule_id": "Orario"
+        }
+      },
+      "general": {
+        "title": "Impostazioni generali",
+        "data": {
+          "notify_service": "Servizio notifiche (vuoto = nessuna)",
+          "battery_entity": "Sensore batteria timer (opzionale)",
+          "max_minutes_per_zone": "Durata massima per zona (minuti)"
+        }
+      }
+    }
+  }
+}

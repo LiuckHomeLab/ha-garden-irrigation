@@ -1,0 +1,52 @@
+avvia_orario:
+  name: Avvia orario
+  description: Avvia subito un orario programmato (o il prossimo, se non indicato).
+  fields:
+    schedule_id:
+      name: ID orario
+      required: false
+      selector:
+        text:
+avvia_zona:
+  name: Avvia zona
+  description: Avvia una singola zona per i minuti indicati.
+  fields:
+    zone_id:
+      name: ID zona
+      required: true
+      selector:
+        text:
+    minutes:
+      name: Minuti
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+pausa:
+  name: Pausa
+  description: Mette in pausa il ciclo, chiudendo le valvole.
+riprendi:
+  name: Riprendi
+  description: Riprende il ciclo in pausa.
+zona_successiva:
+  name: Zona successiva
+  description: Salta alla zona successiva (solo modalità sequenza).
+annulla:
+  name: Annulla
+  description: Annulla il ciclo e chiude tutte le valvole.
+posticipa:
+  name: Posticipa
+  description: Posticipa il prossimo avvio programmato.
+  fields:
+    minutes:
+      name: Minuti
+      required: false
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min

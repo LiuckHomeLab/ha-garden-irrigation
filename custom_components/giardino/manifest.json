@@ -1,0 +1,17 @@
+{
+  "domain": "giardino",
+  "name": "Giardino",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
+  "codeowners": [
+    "@LiuckHomeLab"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/LiuckHomeLab/ha-giardino",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/LiuckHomeLab/ha-giardino/issues",
+  "version": "0.1.0"
+}
