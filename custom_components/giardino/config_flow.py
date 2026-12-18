@@ -16,6 +16,8 @@ from .const import (
     CONF_MASTER,
     CONF_MAX_MINUTES,
     CONF_NOTIFY_SERVICE,
+    CONF_PAUSE_TIMEOUT_MINUTES,
+    CONF_PRE_START_WARNING_MINUTES,
     CONF_RAIN_ACTION,
     CONF_RAIN_FORECAST_HOURS,
     CONF_RAIN_FORECAST_MM,
@@ -28,6 +30,8 @@ from .const import (
     CONF_ZONES,
     DEFAULT_MAX_MINUTES,
     DEFAULT_NOTIFY_SERVICE,
+    DEFAULT_PAUSE_TIMEOUT_MINUTES,
+    DEFAULT_PRE_START_WARNING_MINUTES,
     DEFAULT_RAIN_FORECAST_HOURS,
     DEFAULT_RAIN_FORECAST_MM,
     DEFAULT_RAIN_POSTPONE_HOURS,
@@ -87,6 +91,8 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_SOIL_THRESHOLD_PCT: DEFAULT_SOIL_THRESHOLD_PCT,
                     CONF_RAIN_ACTION: RAIN_ACTION_SKIP,
                     CONF_RAIN_POSTPONE_HOURS: DEFAULT_RAIN_POSTPONE_HOURS,
+                    CONF_PRE_START_WARNING_MINUTES: DEFAULT_PRE_START_WARNING_MINUTES,
+                    CONF_PAUSE_TIMEOUT_MINUTES: DEFAULT_PAUSE_TIMEOUT_MINUTES,
                 },
             )
         schema = vol.Schema(
@@ -287,6 +293,16 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                 user_input.get(CONF_RAIN_POSTPONE_HOURS)
                 or DEFAULT_RAIN_POSTPONE_HOURS
             )
+            self.cfg[CONF_PRE_START_WARNING_MINUTES] = float(
+                user_input.get(CONF_PRE_START_WARNING_MINUTES)
+                if user_input.get(CONF_PRE_START_WARNING_MINUTES) is not None
+                else DEFAULT_PRE_START_WARNING_MINUTES
+            )
+            self.cfg[CONF_PAUSE_TIMEOUT_MINUTES] = float(
+                user_input.get(CONF_PAUSE_TIMEOUT_MINUTES)
+                if user_input.get(CONF_PAUSE_TIMEOUT_MINUTES) is not None
+                else DEFAULT_PAUSE_TIMEOUT_MINUTES
+            )
             return self._save()
         schema = vol.Schema(
             {
@@ -303,6 +319,28 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=480, step=1, unit_of_measurement="min",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_PRE_START_WARNING_MINUTES,
+                    default=self.cfg.get(CONF_PRE_START_WARNING_MINUTES)
+                    if self.cfg.get(CONF_PRE_START_WARNING_MINUTES) is not None
+                    else DEFAULT_PRE_START_WARNING_MINUTES,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=60, step=1, unit_of_measurement="min",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_PAUSE_TIMEOUT_MINUTES,
+                    default=self.cfg.get(CONF_PAUSE_TIMEOUT_MINUTES)
+                    if self.cfg.get(CONF_PAUSE_TIMEOUT_MINUTES) is not None
+                    else DEFAULT_PAUSE_TIMEOUT_MINUTES,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=1440, step=1, unit_of_measurement="min",
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),

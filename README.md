@@ -24,9 +24,15 @@ configurati interamente da interfaccia, senza package YAML.
   se bagnato **salta** l'orario o lo **posticipa** di N ore, con notifica
   ⏭️ e motivo in card. Avvio manuale mai bloccato; meteo/sensore non
   disponibili non bloccano l'irrigazione.
+- **Avviso prima dell'avvio programmato** (predefinito 3 minuti, 0 = nessuno):
+  notifica con pulsanti *Avvia ora*, *+10 minuti*, *+30 minuti* e *Annulla*;
+  senza intervento il ciclo parte allo scadere dell'avviso. Anche la pausa
+  notifica con pulsanti *Riprendi* e *Annulla*.
 - Sicurezze: tetto di durata per zona, chiusura di tutte le valvole a
-  fine/annulla, watchdog al riavvio di Home Assistant (ciclo interrotto =
-  valvole chiuse e avviso), notifiche solo avvio/fine con icona nel titolo.
+  fine/annulla e sempre al riavvio di Home Assistant, pausa automatica se
+  una valvola viene chiusa a mano o va offline (90 secondi di grazia dopo
+  l'apertura), chiusura di valvole riaperte durante la pausa, timeout pausa
+  (predefinito 60 minuti, 0 = nessuno) con annullamento del ciclo.
 - Card Lovelace incluse: `custom:giardino-card` (con sezione
   ⚙️ **Configurazione** in plancia: zone, orari e impostazioni generali
   senza passare da *Configura*) e `custom:giardino-summary-card`

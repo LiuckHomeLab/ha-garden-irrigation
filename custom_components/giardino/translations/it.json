@@ -69,7 +69,9 @@
           "soil_moisture_entity": "Sensore umidità terreno (opzionale)",
           "soil_threshold_pct": "Terreno bagnato sopra (%)",
           "rain_action": "Se bagnato: salta o posticipa",
-          "rain_postpone_hours": "Posticipo (ore)"
+          "rain_postpone_hours": "Posticipo (ore)",
+          "pre_start_warning_minutes": "Avviso prima dell'avvio (minuti, 0 = nessuno)",
+          "pause_timeout_minutes": "Timeout pausa (minuti, 0 = nessuno)"
         }
       }
     }
@@ -213,6 +215,12 @@
         },
         "rain_postpone_hours": {
           "name": "Posticipo (ore)"
+        },
+        "pre_start_warning_minutes": {
+          "name": "Avviso prima dell'avvio (minuti, 0 = nessuno)"
+        },
+        "pause_timeout_minutes": {
+          "name": "Timeout pausa (minuti, 0 = nessuno)"
         }
       }
     }

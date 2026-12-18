@@ -116,3 +116,15 @@ def test_update_general_rain_settings():
     expect_error(lambda: ops.update_general(cfg, rain_forecast_mm=-1))
     expect_error(lambda: ops.update_general(cfg, soil_threshold_pct=101))
     expect_error(lambda: ops.update_general(cfg, rain_postpone_hours=0))
+
+
+def test_update_general_warning_and_pause_timeout():
+    cfg = base_cfg()
+    ops.update_general(cfg, pre_start_warning_minutes=3, pause_timeout_minutes=60)
+    assert cfg["pre_start_warning_minutes"] == 3
+    assert cfg["pause_timeout_minutes"] == 60
+    ops.update_general(cfg, pre_start_warning_minutes=0, pause_timeout_minutes=0)
+    assert cfg["pre_start_warning_minutes"] == 0
+    assert cfg["pause_timeout_minutes"] == 0
+    expect_error(lambda: ops.update_general(cfg, pre_start_warning_minutes=61))
+    expect_error(lambda: ops.update_general(cfg, pause_timeout_minutes=-1))

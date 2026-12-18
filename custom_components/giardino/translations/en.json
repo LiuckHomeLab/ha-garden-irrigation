@@ -69,7 +69,9 @@
           "soil_moisture_entity": "Soil moisture sensor (optional)",
           "soil_threshold_pct": "Wet soil above (%)",
           "rain_action": "When wet: skip or postpone",
-          "rain_postpone_hours": "Postpone by (hours)"
+          "rain_postpone_hours": "Postpone by (hours)",
+          "pre_start_warning_minutes": "Pre-start warning (minutes, 0 = none)",
+          "pause_timeout_minutes": "Pause timeout (minutes, 0 = none)"
         }
       }
     }
@@ -213,6 +215,12 @@
         },
         "rain_postpone_hours": {
           "name": "Postpone by (hours)"
+        },
+        "pre_start_warning_minutes": {
+          "name": "Pre-start warning (minutes, 0 = none)"
+        },
+        "pause_timeout_minutes": {
+          "name": "Pause timeout (minutes, 0 = none)"
         }
       }
     }

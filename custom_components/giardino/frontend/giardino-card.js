@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.6";
+const VERSION = "0.1.7";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -162,6 +162,14 @@ class GiardinoCard extends HTMLElement {
       <label class="g-clabel">Durata massima per zona (minuti)
         <input class="g-cinput" data-field="max_minutes_per_zone" type="number"
           min="1" max="480" step="1" value="${esc(e.max_minutes_per_zone)}"></label>
+      <div class="g-cgrid">
+        <label class="g-clabel">Avviso prima dell'avvio (minuti, 0 = nessuno)
+          <input class="g-cinput" data-field="pre_start_warning_minutes" type="number"
+            min="0" max="60" step="1" value="${esc(e.pre_start_warning_minutes)}"></label>
+        <label class="g-clabel">Timeout pausa (minuti, 0 = nessuno)
+          <input class="g-cinput" data-field="pause_timeout_minutes" type="number"
+            min="0" max="1440" step="1" value="${esc(e.pause_timeout_minutes)}"></label>
+      </div>
       <div class="g-csec">🌧️ Pioggia / terreno bagnato</div>
       <label class="g-check">
         <input data-field="rain_skip_enabled" type="checkbox" ${e.rain_skip_enabled ? "checked" : ""}>
@@ -251,6 +259,8 @@ class GiardinoCard extends HTMLElement {
           ui.edit = { kind: "general", notify_service: a.notify_service || "",
             battery_entity: a.battery_entity || "",
             max_minutes_per_zone: a.max_minutes_per_zone ?? 240,
+            pre_start_warning_minutes: a.pre_start_warning_minutes ?? 3,
+            pause_timeout_minutes: a.pause_timeout_minutes ?? 60,
             weather_entity: a.weather_entity || "",
             rain_skip_enabled: !!a.rain_skip_enabled,
             rain_forecast_mm: a.rain_forecast_mm ?? 2,
@@ -322,6 +332,8 @@ class GiardinoCard extends HTMLElement {
         notify_service: (e.notify_service || "").trim(),
         battery_entity: e.battery_entity || "",
         max_minutes_per_zone: Number(e.max_minutes_per_zone || 240),
+        pre_start_warning_minutes: Number(e.pre_start_warning_minutes ?? 3),
+        pause_timeout_minutes: Number(e.pause_timeout_minutes ?? 60),
         weather_entity: e.weather_entity || "",
         rain_skip_enabled: !!e.rain_skip_enabled,
         rain_forecast_mm: Number(e.rain_forecast_mm ?? 2),

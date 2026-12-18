@@ -322,3 +322,21 @@ update_general:
           min: 1
           max: 168
           unit_of_measurement: h
+    pre_start_warning_minutes:
+      name: Avviso prima dell'avvio (0 = nessuno)
+      required: false
+      default: 3
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+    pause_timeout_minutes:
+      name: Timeout pausa (0 = nessuno)
+      required: false
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min

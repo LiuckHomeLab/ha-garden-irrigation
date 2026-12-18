@@ -196,6 +196,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 soil_threshold_pct=call.data.get("soil_threshold_pct"),
                 rain_action=call.data.get("rain_action"),
                 rain_postpone_hours=call.data.get("rain_postpone_hours"),
+                pre_start_warning_minutes=call.data.get("pre_start_warning_minutes"),
+                pause_timeout_minutes=call.data.get("pause_timeout_minutes"),
             ),
         )
 
@@ -256,6 +258,8 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional("soil_threshold_pct"): vol.Coerce(float),
             vol.Optional("rain_action"): vol.In(["salta", "posticipa"]),
             vol.Optional("rain_postpone_hours"): vol.Coerce(float),
+            vol.Optional("pre_start_warning_minutes"): vol.Coerce(float),
+            vol.Optional("pause_timeout_minutes"): vol.Coerce(float),
         }),
     )
 

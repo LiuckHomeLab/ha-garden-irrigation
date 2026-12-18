@@ -32,6 +32,8 @@ CONF_SOIL_MOISTURE_ENTITY = "soil_moisture_entity"
 CONF_SOIL_THRESHOLD_PCT = "soil_threshold_pct"
 CONF_RAIN_ACTION = "rain_action"
 CONF_RAIN_POSTPONE_HOURS = "rain_postpone_hours"
+CONF_PRE_START_WARNING_MINUTES = "pre_start_warning_minutes"
+CONF_PAUSE_TIMEOUT_MINUTES = "pause_timeout_minutes"
 RAIN_ACTIONS = ("salta", "posticipa")
 
 MODES = ("insieme", "sequenza")
@@ -227,6 +229,8 @@ def update_general(
     soil_threshold_pct: float | None = None,
     rain_action: str | None = None,
     rain_postpone_hours: float | None = None,
+    pre_start_warning_minutes: float | None = None,
+    pause_timeout_minutes: float | None = None,
 ) -> None:
     """Aggiorna solo i campi passati; stringa vuota = campo svuotato."""
     if notify_service is not None:
@@ -287,6 +291,14 @@ def update_general(
     if rain_postpone_hours is not None:
         cfg[CONF_RAIN_POSTPONE_HOURS] = _validate_number(
             rain_postpone_hours, "Posticipo pioggia (ore)", 1, 168
+        )
+    if pre_start_warning_minutes is not None:
+        cfg[CONF_PRE_START_WARNING_MINUTES] = _validate_number(
+            pre_start_warning_minutes, "Avviso prima dell'avvio (minuti)", 0, 60
+        )
+    if pause_timeout_minutes is not None:
+        cfg[CONF_PAUSE_TIMEOUT_MINUTES] = _validate_number(
+            pause_timeout_minutes, "Timeout pausa (minuti)", 0, 1440
         )
 
 
