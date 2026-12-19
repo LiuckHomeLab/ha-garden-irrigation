@@ -128,16 +128,27 @@ def _register_services(hass: HomeAssistant) -> None:
     async def add_zone(call: ServiceCall) -> None:
         await _apply_config(
             call,
-            lambda cfg: config_ops.add_zone(cfg, call.data["name"], call.data["valve"]),
+            lambda cfg: config_ops.add_zone(
+                cfg, call.data["name"], call.data["valve"],
+                flow_lpm=call.data.get("flow_lpm"),
+            ),
         )
 
     async def update_zone(call: ServiceCall) -> None:
+        # flow_lpm assente = portata invariata; null/vuoto/0 = svuotata.
+        flow = call.data["flow_lpm"] if "flow_lpm" in call.data else config_ops.KEEP
         await _apply_config(
             call,
             lambda cfg: config_ops.update_zone(
-                cfg, call.data["zone_id"], call.data["name"], call.data["valve"]
+                cfg, call.data["zone_id"], call.data["name"], call.data["valve"],
+                flow_lpm=flow,
             ),
         )
+
+    async def reset_stagione(call: ServiceCall) -> None:
+        await _check_admin(call)
+        for engine in _engines(hass):
+            await engine.async_reset_stagione()
 
     async def remove_zone(call: ServiceCall) -> None:
         await _apply_config(
@@ -198,6 +209,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 rain_postpone_hours=call.data.get("rain_postpone_hours"),
                 pre_start_warning_minutes=call.data.get("pre_start_warning_minutes"),
                 pause_timeout_minutes=call.data.get("pause_timeout_minutes"),
+                season_reset_month=call.data.get("season_reset_month"),
             ),
         )
 
@@ -210,9 +222,14 @@ def _register_services(hass: HomeAssistant) -> None:
         vol.Required("zones"): {cv.string: vol.Coerce(float)},
         vol.Optional("enabled", default=True): cv.boolean,
     }
+    _flow_schema = vol.Any(None, vol.Coerce(float))
     hass.services.async_register(
         DOMAIN, "add_zone", add_zone,
-        schema=vol.Schema({vol.Required("name"): cv.string, vol.Required("valve"): cv.string}),
+        schema=vol.Schema({
+            vol.Required("name"): cv.string,
+            vol.Required("valve"): cv.string,
+            vol.Optional("flow_lpm"): _flow_schema,
+        }),
     )
     hass.services.async_register(
         DOMAIN, "update_zone", update_zone,
@@ -220,8 +237,10 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Required("zone_id"): cv.string,
             vol.Required("name"): cv.string,
             vol.Required("valve"): cv.string,
+            vol.Optional("flow_lpm"): _flow_schema,
         }),
     )
+    hass.services.async_register(DOMAIN, "reset_stagione", reset_stagione)
     hass.services.async_register(
         DOMAIN, "remove_zone", remove_zone,
         schema=vol.Schema({vol.Required("zone_id"): cv.string}),
@@ -260,6 +279,7 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional("rain_postpone_hours"): vol.Coerce(float),
             vol.Optional("pre_start_warning_minutes"): vol.Coerce(float),
             vol.Optional("pause_timeout_minutes"): vol.Coerce(float),
+            vol.Optional("season_reset_month"): vol.Coerce(float),
         }),
     )
 

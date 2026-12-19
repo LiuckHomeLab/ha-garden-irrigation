@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.7";
+const VERSION = "0.1.8";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -64,7 +64,7 @@ class GiardinoCard extends HTMLElement {
     const zoneRows = (a.zone || []).map(z => `
       <div class="g-crow">
         <div class="g-cmain"><b>${esc(z.name)}</b>
-          <div class="g-csub">${esc(z.valve)}</div></div>
+          <div class="g-csub">${esc(z.valve)}${z.flow_lpm ? ` · ${z.flow_lpm} L/min` : " · portata ignota"}${z.litri_stagione != null ? ` · stagione ~${Math.round(z.litri_stagione)} L` : ""}${z.minuti_stagione ? ` · ${Math.round(z.minuti_stagione)} min` : ""}</div></div>
         <button class="g-iconbtn" data-cfg="edit-zone" data-id="${esc(z.id)}" title="Modifica">✏️</button>
         <button class="g-iconbtn" data-cfg="del-zone" data-id="${esc(z.id)}" data-name="${esc(z.name)}" title="Elimina">🗑️</button>
       </div>`).join("");
@@ -106,6 +106,11 @@ class GiardinoCard extends HTMLElement {
             ? `${a.rain_action === "posticipa" ? `Posticipa di ${a.rain_postpone_hours ?? 24} ore` : "Salta l'orario"} · ${esc(a.weather_entity || "niente meteo")} · previsti ≥ ${a.rain_forecast_mm ?? 2} mm/${a.rain_forecast_hours ?? 12}h${a.soil_moisture_entity ? ` · terreno ≥ ${a.soil_threshold_pct ?? 60}%` : ""}`
             : "Spento"}</div></div>
         <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
+      </div>
+      <div class="g-crow">
+        <div class="g-cmain">💧 Stagione
+          <div class="g-csub">${a.stagione ? `${a.stagione.litri != null ? `~${Math.round(a.stagione.litri)} L stimati${a.stagione.litri_completi ? "" : " (parziali)"} · ` : ""}${Math.round(a.stagione.minuti || 0)} min · ${a.stagione.cicli || 0} cicli${a.season_reset_month ? ` · reset automatico mese ${a.season_reset_month}` : ""}` : "—"}</div></div>
+        <button class="g-btn ghost" data-cfg="reset-season">Reset stagione</button>
       </div>`}
     </div>`;
   }
@@ -123,6 +128,9 @@ class GiardinoCard extends HTMLElement {
         <input class="g-cinput" data-field="name" type="text" value="${esc(e.name)}"></label>
       <label class="g-clabel">Valvola
         <div data-picker="valve"></div></label>
+      <label class="g-clabel">Portata (L/min, vuoto = ignota, niente stima litri)
+        <input class="g-cinput" data-field="flow_lpm" type="number"
+          min="0" max="500" step="0.1" value="${esc(e.flow_lpm ?? "")}"></label>
       ${this._formButtons()}
     </div>`;
   }
@@ -156,7 +164,7 @@ class GiardinoCard extends HTMLElement {
       <div class="g-csec">Generale</div>
       <label class="g-clabel">Servizio notifiche (vuoto = nessuna)
         <input class="g-cinput" data-field="notify_service" type="text"
-          placeholder="notify.famiglia" value="${esc(e.notify_service)}"></label>
+          placeholder="notify.nome_servizio" value="${esc(e.notify_service)}"></label>
       <label class="g-clabel">Sensore batteria timer
         <div data-picker="battery_entity"></div></label>
       <label class="g-clabel">Durata massima per zona (minuti)
@@ -199,6 +207,9 @@ class GiardinoCard extends HTMLElement {
       <label class="g-clabel">Posticipo (ore)
         <input class="g-cinput" data-field="rain_postpone_hours" type="number"
           min="1" max="168" step="1" value="${esc(e.rain_postpone_hours)}"></label>
+      <label class="g-clabel">Reset stagione automatico (mese 1-12, 0 = solo manuale)
+        <input class="g-cinput" data-field="season_reset_month" type="number"
+          min="0" max="12" step="1" value="${esc(e.season_reset_month ?? 0)}"></label>
       ${this._formButtons()}
     </div>`;
   }
@@ -234,10 +245,13 @@ class GiardinoCard extends HTMLElement {
       btn.addEventListener("click", async () => {
         const act = btn.dataset.cfg, id = btn.dataset.id;
         if (act === "add-zone") {
-          ui.edit = { kind: "zone", id: null, name: "", valve: "" };
+          ui.edit = { kind: "zone", id: null, name: "", valve: "", flow_lpm: "" };
         } else if (act === "edit-zone") {
           const z = (a.zone || []).find(x => x.id === id);
-          ui.edit = { kind: "zone", id, name: z.name, valve: z.valve };
+          ui.edit = { kind: "zone", id, name: z.name, valve: z.valve, flow_lpm: z.flow_lpm ?? "" };
+        } else if (act === "reset-season") {
+          if (!confirm("Azzerare il riepilogo stagionale (litri, minuti, cicli)? La stagione chiusa resta come istantanea.")) return;
+          return this._configCall("reset_stagione", {});
         } else if (act === "del-zone") {
           if (!confirm(`Eliminare la zona "${btn.dataset.name}"? Verrà tolta anche dagli orari.`)) return;
           return this._configCall("remove_zone", { zone_id: id });
@@ -268,7 +282,8 @@ class GiardinoCard extends HTMLElement {
             soil_moisture_entity: a.soil_moisture_entity || "",
             soil_threshold_pct: a.soil_threshold_pct ?? 60,
             rain_action: a.rain_action || "salta",
-            rain_postpone_hours: a.rain_postpone_hours ?? 24 };
+            rain_postpone_hours: a.rain_postpone_hours ?? 24,
+            season_reset_month: a.season_reset_month ?? 0 };
         } else if (act === "cancel") {
           ui.edit = null; ui.error = null;
         } else if (act === "save") {
@@ -309,9 +324,11 @@ class GiardinoCard extends HTMLElement {
       if (!e.name.trim() || !e.valve) {
         this._ui.error = "Nome e valvola sono obbligatori"; this._render(); return;
       }
+      const flow = String(e.flow_lpm ?? "").trim();
+      const data = { name: e.name.trim(), valve: e.valve,
+        flow_lpm: flow === "" ? null : Number(flow) };
       return this._configCall(e.id ? "update_zone" : "add_zone",
-        e.id ? { zone_id: e.id, name: e.name.trim(), valve: e.valve }
-             : { name: e.name.trim(), valve: e.valve });
+        e.id ? { zone_id: e.id, ...data } : data);
     }
     if (e.kind === "schedule") {
       if (!e.weekdays.length) {
@@ -342,6 +359,7 @@ class GiardinoCard extends HTMLElement {
         soil_threshold_pct: Number(e.soil_threshold_pct ?? 60),
         rain_action: e.rain_action || "salta",
         rain_postpone_hours: Number(e.rain_postpone_hours || 24),
+        season_reset_month: Number(e.season_reset_month ?? 0),
       });
     }
   }
@@ -364,7 +382,7 @@ class GiardinoCard extends HTMLElement {
         <span class="g-dot"></span>
         <span class="g-zone-name">${esc(z.name)}</span>
         <span class="g-zone-state">${z.active ? "In irrigazione" :
-          (z.valve_state === "unavailable" || z.valve_state === "unknown" ? "Non disponibile" : "In attesa")}</span>
+          (z.valve_state === "unavailable" || z.valve_state === "unknown" ? "Non disponibile" : "In attesa")}${z.litri_stagione != null ? ` · stagione ~${Math.round(z.litri_stagione)} L` : ""}</span>
       </div>`).join("");
     const progress = a.progresso_pct != null ? `
       <div class="g-progress"><div style="width:${a.progresso_pct}%"></div></div>
@@ -451,13 +469,14 @@ class GiardinoCard extends HTMLElement {
         <div class="g-next">
           <div class="lbl">PROSSIMA IRRIGAZIONE</div>
           <div class="val">${a.master_enabled ? fmtNext(a.prossima_irrigazione) : "Disattivata"}</div>
-          ${prossimo && a.master_enabled ? `<div class="sub">${prossimo.mode === "insieme" ? "Insieme" : "In sequenza"} · ${prossimo.durata_totale_minuti} min totali</div>` : ""}
+          ${prossimo && a.master_enabled ? `<div class="sub">${prossimo.mode === "insieme" ? "Insieme" : "In sequenza"} · ${prossimo.durata_totale_minuti} min totali${prossimo.stima_litri != null ? ` · ~${Math.round(prossimo.stima_litri)} L stimati` : ""}</div>` : ""}
         </div>
         ${progress}
         ${a.rain_skip_enabled ? `<div class="g-rain">🌧️ Salto pioggia attivo${a.ultimo_salto ? ` · ultimo ${a.ultimo_salto.action === "posticipa" ? "posticipo" : "salto"} ${fmtNext(a.ultimo_salto.when).toLowerCase()}: ${esc(a.ultimo_salto.reason || "")}` : ""}</div>` : ""}
       </div>
       <div class="g-body">
         ${zone}
+        ${a.stagione && (a.stagione.cicli || a.stagione.minuti) ? `<div class="g-rain">💧 Stagione: ${a.stagione.litri != null ? `~${Math.round(a.stagione.litri)} L stimati${a.stagione.litri_completi ? "" : " (parziali)"} · ` : ""}${Math.round(a.stagione.minuti || 0)} min · ${a.stagione.cicli || 0} cicli${a.ultimo_ciclo && a.ultimo_ciclo.litri != null ? ` · ultimo ciclo ~${Math.round(a.ultimo_ciclo.litri)} L` : ""}</div>` : ""}
         <div class="g-actions">
           ${running
             ? `<button class="g-action" data-act="pausa">Pausa</button>`

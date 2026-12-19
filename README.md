@@ -8,11 +8,27 @@ configurati interamente da interfaccia, senza package YAML.
 
 ## Funzioni
 
-- **Zone variabili**: aggiungi/rimuovi zone da *Configura* (nome + valvola).
+- **Zone variabili**: aggiungi/modifica/rimuovi zone da *Configura* o dalla
+  card (nome + valvola + **portata opzionale in L/min**).
 - **Orari variabili**: ora, giorni della settimana, modalità **insieme**
   (tutte le zone partono insieme, ognuna si chiude alla sua durata) o
   **in sequenza** (una alla volta, in ordine). La **durata sta nell'orario**:
   la stessa zona può irrigare 10 minuti la sera e 5 la mattina.
+- **Litri stimati e riepilogo stagionale**: con la portata configurata,
+  stima litri per orario/ciclo (minuti effettivi × portata; portata
+  ignota = nessuna stima, mai un numero inventato). A fine ciclo (anche
+  annullato, con i minuti effettivamente irrigati) aggiorna il
+  riepilogo stagionale persistente: litri stimati, minuti e cicli per
+  zona e totali, ultimo ciclo. Sensori dedicati
+  `sensor.giardino_litri_stagione`, `sensor.giardino_minuti_stagione`,
+  `sensor.giardino_cicli_stagione`,
+  `sensor.giardino_ultimo_ciclo_litri` e, per le zone con portata,
+  `sensor.giardino_zona_<id>_litri_stagione`. Reset manuale con pulsante
+  *Reset stagione irrigazione*, servizio `giardino.reset_stagione`
+  (solo amministratori) o dalla card; in alternativa reset automatico
+  il 1° del mese scelto nelle impostazioni generali (0 = solo manuale).
+  La stagione chiusa resta come istantanea negli attributi. Sono stime
+  da portata dichiarata, non misure da contatore.
 - Sensori: stato, zona corrente, tempo rimanente, prossima irrigazione,
   stato per zona. Interruttore generale *Irrigazione automatica*.
 - Pulsanti e servizi: avvia orario, avvia zona singola, pausa, riprendi,
@@ -43,8 +59,9 @@ configurati interamente da interfaccia, senza package YAML.
 Dal Marketplace/HACS aggiungendo questo repository, oppure copia manuale di
 `custom_components/giardino` in `/config/custom_components/`. Poi
 *Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Giardino*:
-prima zona, servizio notifiche (predefinito `notify.famiglia`) e sensore
-batteria opzionale. Altre zone e orari da *Configura*.
+prima zona (con portata opzionale), servizio notifiche (vuoto = nessuna,
+nessun predefinito) e sensore batteria opzionale. Altre zone e orari da
+*Configura*.
 
 ## Card
 
@@ -65,7 +82,8 @@ navigation_path: /stanze-giardino/0  # opzionale
 
 `giardino.avvia_orario`, `giardino.avvia_zona` (zone_id, minutes),
 `giardino.pausa`, `giardino.riprendi`, `giardino.zona_successiva`,
-`giardino.annulla`, `giardino.posticipa` (minutes).
+`giardino.annulla`, `giardino.posticipa` (minutes),
+`giardino.reset_stagione` (solo amministratori).
 
 Servizi di configurazione (solo amministratori, usati dalla card):
 `giardino.add_zone`, `giardino.update_zone`, `giardino.remove_zone`,

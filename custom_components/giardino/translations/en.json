@@ -8,7 +8,8 @@
           "name": "First zone name",
           "valve": "Valve",
           "notify_service": "Notify service (empty = none)",
-          "battery_entity": "Timer battery sensor (optional)"
+          "battery_entity": "Timer battery sensor (optional)",
+          "flow_lpm": "Flow rate (L/min, 0 = unknown)"
         }
       }
     },
@@ -25,14 +26,16 @@
           "remove_zone": "Remove zone",
           "add_schedule": "Add schedule",
           "remove_schedule": "Remove schedule",
-          "general": "General settings"
+          "general": "General settings",
+          "edit_zone": "Edit zone"
         }
       },
       "add_zone": {
         "title": "Add zone",
         "data": {
           "name": "Zone name",
-          "valve": "Valve"
+          "valve": "Valve",
+          "flow_lpm": "Flow rate (L/min, 0 = unknown)"
         }
       },
       "remove_zone": {
@@ -71,7 +74,22 @@
           "rain_action": "When wet: skip or postpone",
           "rain_postpone_hours": "Postpone by (hours)",
           "pre_start_warning_minutes": "Pre-start warning (minutes, 0 = none)",
-          "pause_timeout_minutes": "Pause timeout (minutes, 0 = none)"
+          "pause_timeout_minutes": "Pause timeout (minutes, 0 = none)",
+          "season_reset_month": "Automatic season reset (month 1-12, 0 = manual only)"
+        }
+      },
+      "edit_zone": {
+        "title": "Edit zone",
+        "data": {
+          "zone_id": "Zone"
+        }
+      },
+      "edit_zone_form": {
+        "title": "Edit zone",
+        "data": {
+          "name": "Zone name",
+          "valve": "Valve",
+          "flow_lpm": "Flow rate (L/min, 0 = unknown)"
         }
       }
     }
@@ -86,6 +104,9 @@
         },
         "valve": {
           "name": "Valve"
+        },
+        "flow_lpm": {
+          "name": "Flow rate (L/min, 0 = unknown)"
         }
       }
     },
@@ -101,6 +122,9 @@
         },
         "valve": {
           "name": "Valve"
+        },
+        "flow_lpm": {
+          "name": "Flow rate (L/min, 0 = unknown)"
         }
       }
     },
@@ -221,8 +245,15 @@
         },
         "pause_timeout_minutes": {
           "name": "Pause timeout (minutes, 0 = none)"
+        },
+        "season_reset_month": {
+          "name": "Automatic season reset (month 1-12, 0 = manual only)"
         }
       }
+    },
+    "reset_stagione": {
+      "name": "Reset season",
+      "description": "Resets the seasonal summary (admins only)."
     }
   }
 }

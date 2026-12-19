@@ -8,7 +8,8 @@
           "name": "Nome prima zona",
           "valve": "Valvola",
           "notify_service": "Servizio notifiche (vuoto = nessuna)",
-          "battery_entity": "Sensore batteria timer (opzionale)"
+          "battery_entity": "Sensore batteria timer (opzionale)",
+          "flow_lpm": "Portata (L/min, 0 = ignota)"
         }
       }
     },
@@ -25,14 +26,16 @@
           "remove_zone": "Rimuovi zona",
           "add_schedule": "Aggiungi orario",
           "remove_schedule": "Rimuovi orario",
-          "general": "Impostazioni generali"
+          "general": "Impostazioni generali",
+          "edit_zone": "Modifica zona"
         }
       },
       "add_zone": {
         "title": "Aggiungi zona",
         "data": {
           "name": "Nome zona",
-          "valve": "Valvola"
+          "valve": "Valvola",
+          "flow_lpm": "Portata (L/min, 0 = ignota)"
         }
       },
       "remove_zone": {
@@ -71,7 +74,22 @@
           "rain_action": "Se bagnato: salta o posticipa",
           "rain_postpone_hours": "Posticipo (ore)",
           "pre_start_warning_minutes": "Avviso prima dell'avvio (minuti, 0 = nessuno)",
-          "pause_timeout_minutes": "Timeout pausa (minuti, 0 = nessuno)"
+          "pause_timeout_minutes": "Timeout pausa (minuti, 0 = nessuno)",
+          "season_reset_month": "Reset stagione automatico (mese 1-12, 0 = solo manuale)"
+        }
+      },
+      "edit_zone": {
+        "title": "Modifica zona",
+        "data": {
+          "zone_id": "Zona"
+        }
+      },
+      "edit_zone_form": {
+        "title": "Modifica zona",
+        "data": {
+          "name": "Nome zona",
+          "valve": "Valvola",
+          "flow_lpm": "Portata (L/min, 0 = ignota)"
         }
       }
     }
@@ -86,6 +104,9 @@
         },
         "valve": {
           "name": "Valvola"
+        },
+        "flow_lpm": {
+          "name": "Portata (L/min, 0 = ignota)"
         }
       }
     },
@@ -101,6 +122,9 @@
         },
         "valve": {
           "name": "Valvola"
+        },
+        "flow_lpm": {
+          "name": "Portata (L/min, 0 = ignota)"
         }
       }
     },
@@ -221,8 +245,15 @@
         },
         "pause_timeout_minutes": {
           "name": "Timeout pausa (minuti, 0 = nessuno)"
+        },
+        "season_reset_month": {
+          "name": "Reset stagione automatico (mese 1-12, 0 = solo manuale)"
         }
       }
+    },
+    "reset_stagione": {
+      "name": "Reset stagione",
+      "description": "Azzera il riepilogo stagionale (solo amministratori)."
     }
   }
 }

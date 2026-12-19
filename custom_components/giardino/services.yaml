@@ -67,9 +67,18 @@ add_zone:
           domain:
             - valve
             - switch
+    flow_lpm:
+      name: Portata (L/min, vuoto = ignota)
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 0.1
+          unit_of_measurement: L/min
 update_zone:
   name: Modifica zona
-  description: Modifica nome e valvola di una zona, l'ID resta stabile (solo amministratori).
+  description: Modifica nome, valvola e portata di una zona, l'ID resta stabile (solo amministratori). flow_lpm assente = portata invariata, vuoto/0 = svuotata.
   fields:
     zone_id:
       name: ID zona
@@ -89,6 +98,18 @@ update_zone:
           domain:
             - valve
             - switch
+    flow_lpm:
+      name: Portata (L/min, vuoto/0 = ignota)
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 0.1
+          unit_of_measurement: L/min
+reset_stagione:
+  name: Reset stagione
+  description: Azzera il riepilogo stagionale (litri stimati, minuti, cicli); la stagione chiusa resta come istantanea (solo amministratori).
 remove_zone:
   name: Rimuovi zona
   description: Rimuove una zona e la toglie da tutti gli orari (solo amministratori).
@@ -239,7 +260,7 @@ update_general:
     notify_service:
       name: Servizio notifiche (vuoto = nessuna)
       required: false
-      example: notify.famiglia
+      example: notify.nome_servizio
       selector:
         text:
     battery_entity:
@@ -340,3 +361,12 @@ update_general:
           min: 0
           max: 1440
           unit_of_measurement: min
+    season_reset_month:
+      name: Reset stagione automatico (mese 1-12, 0 = solo manuale)
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 12
+          step: 1

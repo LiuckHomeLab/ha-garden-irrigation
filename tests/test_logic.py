@@ -125,3 +125,85 @@ def test_forecast_precipitation_window():
     assert forecast_precipitation_mm([], now, 12) is None
     assert forecast_precipitation_mm(None, now, 12) is None
     assert forecast_precipitation_mm([{"condition": "sunny"}], now, 12) is None
+
+
+from logic import (  # noqa: E402
+    empty_season,
+    estimate_litres,
+    normalize_season,
+    queue_estimate_litres,
+    record_cycle,
+    reset_season,
+    schedule_estimate_litres,
+    season_litres_complete,
+    season_reset_due,
+    zone_flow_lpm,
+)
+
+ZONES_FLOW = {
+    "zona_1": {"id": "zona_1", "name": "Zona 1", "valve": "valve.a", "flow_lpm": 10},
+    "zona_2": {"id": "zona_2", "name": "Zona 2", "valve": "valve.b"},
+}
+
+
+def test_flow_and_estimate_omit_unknown():
+    assert zone_flow_lpm(ZONES_FLOW["zona_1"]) == 10
+    assert zone_flow_lpm(ZONES_FLOW["zona_2"]) is None
+    assert zone_flow_lpm({"flow_lpm": 0}) is None
+    assert zone_flow_lpm({"flow_lpm": "x"}) is None
+    assert estimate_litres(12, 10) == 120
+    assert estimate_litres(12, None) is None
+    queue = build_queue(SERA, ZONES_FLOW, 240)
+    assert queue[0]["flow_lpm"] == 10 and "flow_lpm" not in queue[1]
+    # Totale omesso se una zona attiva ha portata ignota.
+    assert queue_estimate_litres(queue) is None
+    assert schedule_estimate_litres(SERA, ZONES_FLOW) is None
+    only_known = {**SERA, "zones": {"zona_1": 10}}
+    assert schedule_estimate_litres(only_known, ZONES_FLOW) == 100
+    assert schedule_estimate_litres({**SERA, "zones": {"zona_1": 999}}, ZONES_FLOW, 60) == 600
+
+
+def test_record_cycle_season_partial_and_reset():
+    season = empty_season("2027-04-01T00:00:00+02:00")
+    last = record_cycle(
+        season,
+        [
+            {"zone_id": "zona_1", "name": "Zona 1", "minutes": 10, "flow_lpm": 10},
+            {"zone_id": "zona_2", "name": "Zona 2", "minutes": 5},
+            {"zone_id": "zona_3", "name": "Zona 3", "minutes": 0, "flow_lpm": 5},
+        ],
+        when="2027-06-01T22:20:00+02:00", label="Orario 22:00",
+    )
+    assert last["minutes"] == 15 and "litres" not in last  # totale omesso
+    assert last["zones"]["zona_1"]["litres"] == 100
+    assert "litres" not in last["zones"]["zona_2"]
+    assert season["cycles"] == 1 and season["minutes"] == 15
+    assert season["litres"] == 100 and not season_litres_complete(season)
+    assert season["zones"]["zona_1"]["cycles"] == 1
+    assert "zona_3" not in season["zones"]
+    # Ciclo annullato con minuti effettivi parziali.
+    last2 = record_cycle(
+        season,
+        [{"zone_id": "zona_1", "name": "Zona 1", "minutes": 2.5, "flow_lpm": 10}],
+        when="2027-06-02T22:05:00+02:00", label="Manuale", completed=False,
+    )
+    assert last2["litres"] == 25 and last2["completed"] is False
+    assert season["cycles"] == 2 and season["litres"] == 125
+    assert record_cycle(season, [{"zone_id": "z", "minutes": 0}],
+                        when="x", label="y") is None
+    fresh = reset_season(season, "2028-04-01T00:00:00+02:00")
+    assert fresh["cycles"] == 0 and fresh["minutes"] == 0 and fresh["litres"] == 0
+    assert fresh["previous"]["cycles"] == 2
+    assert "previous" not in fresh["previous"]
+    # Storage vecchio/assente tollerato.
+    assert normalize_season(None, started="2027-01-01")["started"] == "2027-01-01"
+    assert normalize_season({"cycles": "x"})["cycles"] == 0
+
+
+def test_season_reset_due():
+    season = empty_season("2027-06-01T00:00:00+02:00")
+    assert season_reset_due(season, dt.date(2028, 4, 1), 4) is True
+    assert season_reset_due(season, dt.date(2028, 3, 31), 4) is False
+    assert season_reset_due(season, dt.date(2028, 4, 1), 0) is False
+    fresh = empty_season("2028-04-01T00:00:00+02:00")
+    assert season_reset_due(fresh, dt.date(2028, 5, 1), 4) is False

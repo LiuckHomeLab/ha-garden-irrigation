@@ -128,3 +128,32 @@ def test_update_general_warning_and_pause_timeout():
     assert cfg["pause_timeout_minutes"] == 0
     expect_error(lambda: ops.update_general(cfg, pre_start_warning_minutes=61))
     expect_error(lambda: ops.update_general(cfg, pause_timeout_minutes=-1))
+
+
+def test_zone_flow_set_clear_keep():
+    cfg = base_cfg()
+    zone = ops.add_zone(cfg, "Orto", "switch.orto", flow_lpm=12.5)
+    assert zone["flow_lpm"] == 12.5
+    plain = ops.add_zone(cfg, "Prato", "switch.prato")
+    assert "flow_lpm" not in plain  # ignota = chiave omessa
+    ops.update_zone(cfg, "orto", "Orto", "switch.orto")  # KEEP
+    assert cfg["zones"][-2]["flow_lpm"] == 12.5
+    ops.update_zone(cfg, "orto", "Orto", "switch.orto", flow_lpm=None)  # svuota
+    assert "flow_lpm" not in cfg["zones"][-2]
+    ops.update_zone(cfg, "orto", "Orto", "switch.orto", flow_lpm=8)
+    assert cfg["zones"][-2]["flow_lpm"] == 8
+    ops.update_zone(cfg, "orto", "Orto", "switch.orto", flow_lpm=0)
+    assert "flow_lpm" not in cfg["zones"][-2]
+    expect_error(lambda: ops.add_zone(cfg, "X", "switch.x", flow_lpm=-1))
+    expect_error(lambda: ops.add_zone(cfg, "X", "switch.x", flow_lpm="tanto"))
+    expect_error(lambda: ops.update_zone(cfg, "orto", "Orto", "switch.orto", flow_lpm=501))
+
+
+def test_update_general_season_reset_month():
+    cfg = base_cfg()
+    ops.update_general(cfg, season_reset_month=4)
+    assert cfg["season_reset_month"] == 4
+    ops.update_general(cfg, season_reset_month=0)
+    assert cfg["season_reset_month"] == 0
+    expect_error(lambda: ops.update_general(cfg, season_reset_month=13))
+    expect_error(lambda: ops.update_general(cfg, season_reset_month=2.5))

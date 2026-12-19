@@ -34,6 +34,10 @@ CONF_RAIN_ACTION = "rain_action"
 CONF_RAIN_POSTPONE_HOURS = "rain_postpone_hours"
 CONF_PRE_START_WARNING_MINUTES = "pre_start_warning_minutes"
 CONF_PAUSE_TIMEOUT_MINUTES = "pause_timeout_minutes"
+CONF_SEASON_RESET_MONTH = "season_reset_month"
+FLOW_LPM = "flow_lpm"
+# Sentinella: campo non passato (da non confondere con svuotato).
+KEEP = object()
 RAIN_ACTIONS = ("salta", "posticipa")
 
 MODES = ("insieme", "sequenza")
@@ -72,7 +76,22 @@ def _validate_name(name: str) -> str:
     return name
 
 
-def add_zone(cfg: dict, name: str, valve: str) -> dict:
+def _validate_flow(flow_lpm) -> float | None:
+    """Portata L/min opzionale: None/vuoto/0 = ignota (chiave omessa)."""
+    if flow_lpm is None or flow_lpm == "":
+        return None
+    try:
+        flow = float(flow_lpm)
+    except (TypeError, ValueError):
+        raise ValueError("Portata non valida: litri al minuto, vuoto se ignota") from None
+    if flow == 0:
+        return None
+    if flow < 0 or flow > 500:
+        raise ValueError("Portata: tra 0 e 500 L/min (vuoto o 0 se ignota)")
+    return flow
+
+
+def add_zone(cfg: dict, name: str, valve: str, flow_lpm=None) -> dict:
     name = _validate_name(name)
     valve = _validate_valve(valve)
     zones = _zones(cfg)
@@ -82,16 +101,29 @@ def add_zone(cfg: dict, name: str, valve: str) -> dict:
         zone_id = f"{base}_{n}"
         n += 1
     zone = {"id": zone_id, "name": name, "valve": valve}
+    flow = _validate_flow(flow_lpm)
+    if flow is not None:
+        zone[FLOW_LPM] = flow
     zones.append(zone)
     return zone
 
 
-def update_zone(cfg: dict, zone_id: str, name: str, valve: str) -> dict:
-    """Modifica nome/valvola; l'id resta stabile."""
+def update_zone(cfg: dict, zone_id: str, name: str, valve: str, flow_lpm=KEEP) -> dict:
+    """Modifica nome/valvola/portata; l'id resta stabile.
+
+    flow_lpm non passato (KEEP) lascia la portata com'è; None/vuoto/0
+    la svuota davvero (portata ignota, chiave rimossa).
+    """
     for zone in _zones(cfg):
         if zone["id"] == zone_id:
             zone["name"] = _validate_name(name)
             zone["valve"] = _validate_valve(valve)
+            if flow_lpm is not KEEP:
+                flow = _validate_flow(flow_lpm)
+                if flow is None:
+                    zone.pop(FLOW_LPM, None)
+                else:
+                    zone[FLOW_LPM] = flow
             return zone
     raise ValueError(f"Zona non trovata: {zone_id}")
 
@@ -231,6 +263,7 @@ def update_general(
     rain_postpone_hours: float | None = None,
     pre_start_warning_minutes: float | None = None,
     pause_timeout_minutes: float | None = None,
+    season_reset_month: float | None = None,
 ) -> None:
     """Aggiorna solo i campi passati; stringa vuota = campo svuotato."""
     if notify_service is not None:
@@ -300,6 +333,13 @@ def update_general(
         cfg[CONF_PAUSE_TIMEOUT_MINUTES] = _validate_number(
             pause_timeout_minutes, "Timeout pausa (minuti)", 0, 1440
         )
+    if season_reset_month is not None:
+        month = _validate_number(
+            season_reset_month, "Mese reset stagione (0 = manuale)", 0, 12
+        )
+        if month != int(month):
+            raise ValueError("Mese reset stagione: intero tra 0 e 12")
+        cfg[CONF_SEASON_RESET_MONTH] = int(month)
 
 
 def copy_config(cfg: dict) -> dict:

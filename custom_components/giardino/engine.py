@@ -27,6 +27,7 @@ from .const import (
     CONF_RAIN_POSTPONE_HOURS,
     CONF_RAIN_SKIP_ENABLED,
     CONF_SCHEDULES,
+    CONF_SEASON_RESET_MONTH,
     CONF_SOIL_MOISTURE_ENTITY,
     CONF_SOIL_THRESHOLD_PCT,
     CONF_WEATHER_ENTITY,
@@ -37,6 +38,7 @@ from .const import (
     DEFAULT_RAIN_FORECAST_HOURS,
     DEFAULT_RAIN_FORECAST_MM,
     DEFAULT_RAIN_POSTPONE_HOURS,
+    DEFAULT_SEASON_RESET_MONTH,
     DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
     EVENT_FINISHED,
@@ -55,14 +57,29 @@ from .const import (
 from .logic import (
     build_queue,
     due_schedules,
+    empty_season,
+    estimate_litres,
     evaluate_wet,
     forecast_precipitation_mm,
     next_run,
+    normalize_season,
+    queue_estimate_litres,
+    record_cycle,
+    reset_season,
+    schedule_estimate_litres,
+    season_litres_complete,
+    season_reset_due,
     total_duration_minutes,
+    zone_flow_lpm,
 )
 
 _LOGGER = logging.getLogger(__name__)
 TICK = dt.timedelta(seconds=5)
+
+
+def _fmt_litres(value: float) -> str:
+    text = f"{float(value):.1f}"
+    return text[:-2] if text.endswith(".0") else text
 
 
 def effective_config(entry: ConfigEntry) -> dict[str, Any]:
@@ -84,6 +101,7 @@ class GiardinoEngine:
         self._pending_schedule: dict | None = None
         self._fired: set[str] = set()
         self.last_skip: dict[str, Any] | None = None
+        self.season: dict[str, Any] = empty_season()
         self._unsub = None
         self._unsub_action = None
         self._last_tick = time_mod.monotonic()
@@ -142,6 +160,15 @@ class GiardinoEngine:
             return float(DEFAULT_PAUSE_TIMEOUT_MINUTES)
 
     @property
+    def season_reset_month(self) -> int:
+        """Mese del reset stagionale automatico (0 = solo manuale)."""
+        try:
+            month = int(float(self.cfg.get(CONF_SEASON_RESET_MONTH)))
+        except (TypeError, ValueError):
+            return DEFAULT_SEASON_RESET_MONTH
+        return month if 0 <= month <= 12 else DEFAULT_SEASON_RESET_MONTH
+
+    @property
     def zones_by_id(self) -> dict[str, dict]:
         return {z["id"]: z for z in self.zones}
 
@@ -189,6 +216,9 @@ class GiardinoEngine:
         self.master = bool(stored.get("master", self.master))
         self._fired = set(stored.get("fired") or [])
         self.last_skip = stored.get("last_skip") or None
+        self.season = normalize_season(
+            stored.get("season"), started=dt_util.now().isoformat()
+        )
         # Posticipo (manuale o pioggia) sopravvive al riavvio.
         postponed_raw = stored.get("postponed_until")
         if postponed_raw:
@@ -221,10 +251,33 @@ class GiardinoEngine:
         # Watchdog riavvio: come il vecchio package, chiudi sempre tutte
         # le valvole all'avvio, anche senza un ciclo memorizzato.
         await self._close_all_valves()
+        if stored.get("cycle") and stored["cycle"].get("paused"):
+            # In pausa i minuti effettivi salvati sono esatti: registrali.
+            # In corso al riavvio invece sono ignoti: non inventarli.
+            record_cycle(
+                self.season,
+                [
+                    {
+                        "zone_id": i["zone_id"],
+                        "name": self.zones_by_id.get(i["zone_id"], {}).get(
+                            "name", i["zone_id"]
+                        ),
+                        "minutes": float(i.get("active_seconds") or 0) / 60,
+                        "flow_lpm": zone_flow_lpm(
+                            self.zones_by_id.get(i["zone_id"])
+                        ),
+                    }
+                    for i in stored["cycle"].get("queue") or []
+                ],
+                when=dt_util.now().isoformat(),
+                label=stored["cycle"].get("label") or "Ciclo",
+                completed=False,
+            )
         if stored.get("cycle"):
             _LOGGER.warning("Giardino: ciclo interrotto dal riavvio, valvole chiuse")
             self.hass.bus.async_fire(EVENT_INTERRUPTED, {"motivo": "riavvio"})
             await self._notify("⚠️ Irrigazione", "Ciclo interrotto dal riavvio: valvole chiuse.")
+        await self._maybe_auto_reset_season()
         await self._save()
         self._last_tick = time_mod.monotonic()
         self._unsub = async_track_time_interval(self.hass, self._tick, TICK)
@@ -248,6 +301,7 @@ class GiardinoEngine:
                 "master": self.master,
                 "fired": sorted(self._fired)[-50:],
                 "last_skip": self.last_skip,
+                "season": self.season,
                 "postponed_until": (
                     self.postponed_until.isoformat() if self.postponed_until else None
                 ),
@@ -263,8 +317,13 @@ class GiardinoEngine:
                 "cycle": (
                     {
                         "label": self.cycle["label"],
+                        "paused": bool(self.cycle.get("paused")),
                         "queue": [
-                            {"zone_id": i["zone_id"], "valve": i["valve"]}
+                            {
+                                "zone_id": i["zone_id"],
+                                "valve": i["valve"],
+                                "active_seconds": i.get("active_seconds", 0),
+                            }
                             for i in self.cycle["queue"]
                         ],
                     }
@@ -316,6 +375,54 @@ class GiardinoEngine:
             )
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Giardino: notifica fallita")
+
+    # -- stagione ------------------------------------------------------
+    def _finalize_cycle(self, completed: bool) -> dict | None:
+        """Registra minuti effettivi e litri stimati del ciclo in chiusura."""
+        if not self.cycle or self.cycle.get("stats_recorded"):
+            return None
+        self.cycle["stats_recorded"] = True
+        return record_cycle(
+            self.season,
+            [
+                {
+                    "zone_id": i["zone_id"],
+                    "name": i["name"],
+                    "minutes": float(i.get("active_seconds") or 0) / 60,
+                    "flow_lpm": i.get("flow_lpm"),
+                }
+                for i in self.cycle["queue"]
+            ],
+            when=dt_util.now().isoformat(),
+            label=self.cycle["label"],
+            completed=completed,
+        )
+
+    async def async_reset_stagione(self) -> None:
+        """Reset manuale del riepilogo stagionale (la stagione chiusa
+        resta come istantanea `previous` negli attributi)."""
+        self.season = reset_season(self.season, dt_util.now().isoformat())
+        await self._save()
+        self._emit()
+
+    async def _maybe_auto_reset_season(self) -> bool:
+        if self.cycle:
+            return False
+        if not season_reset_due(
+            self.season, dt_util.now().date(), self.season_reset_month
+        ):
+            return False
+        _LOGGER.info("Giardino: reset stagionale automatico")
+        self.season = reset_season(self.season, dt_util.now().isoformat())
+        await self._save()
+        self._emit()
+        return True
+
+    def season_litres_known(self) -> bool:
+        """Litri stagionali sensati: portata nota ora o in passato."""
+        if float(self.season.get("litres_known_minutes") or 0) > 0:
+            return True
+        return any(zone_flow_lpm(z) is not None for z in self.zones)
 
     # -- comandi -------------------------------------------------------
     async def async_set_master(self, on: bool) -> None:
@@ -523,6 +630,7 @@ class GiardinoEngine:
         for item in queue:
             item["remaining"] = item["minutes"] * 60
             item["active"] = False
+            item["active_seconds"] = 0.0
         self.cycle = {
             "label": label,
             "schedule_id": schedule.get("id"),
@@ -539,11 +647,17 @@ class GiardinoEngine:
         await self._activate()
         nomi = ", ".join(i["name"] for i in queue)
         minuti = int(round(total_duration_minutes(schedule)))
+        litri = queue_estimate_litres(queue)
         await self._notify(
             "▶️ Irrigazione avviata",
-            f"{label}: {nomi} ({self.cycle['mode']}, {minuti} min).",
+            f"{label}: {nomi} ({self.cycle['mode']}, {minuti} min"
+            + (f", ~{_fmt_litres(litri)} L stimati" if litri is not None else "")
+            + ").",
         )
-        self.hass.bus.async_fire(EVENT_STARTED, {"label": label, "zone": nomi})
+        event_data: dict[str, Any] = {"label": label, "zone": nomi}
+        if litri is not None:
+            event_data["litri_stimati"] = litri
+        self.hass.bus.async_fire(EVENT_STARTED, event_data)
         await self._save()
         self._emit()
         return True
@@ -627,12 +741,17 @@ class GiardinoEngine:
             await self._save()
             self._emit()
             return
+        last = self._finalize_cycle(completed=False)
         self.cycle = None
         self.pending_until = None
         self._pending_schedule = None
         await self._close_all_valves()
         if notifica:
-            await self._notify("⏹️ Irrigazione annullata", messaggio)
+            extra = (
+                f" ~{_fmt_litres(last['litres'])} L stimati erogati."
+                if last and "litres" in last else ""
+            )
+            await self._notify("⏹️ Irrigazione annullata", messaggio + extra)
         await self._save()
         self._emit()
 
@@ -696,15 +815,32 @@ class GiardinoEngine:
             changed = False
             for item in self.cycle["queue"]:
                 if item["active"] and item["remaining"] > 0:
-                    item["remaining"] = max(0.0, item["remaining"] - elapsed)
+                    before = item["remaining"]
+                    item["remaining"] = max(0.0, before - elapsed)
+                    item["active_seconds"] = (
+                        float(item.get("active_seconds") or 0)
+                        + (before - item["remaining"])
+                    )
                     if item["remaining"] == 0:
                         changed = True
             if all(i["remaining"] <= 0 for i in self.cycle["queue"]):
                 label = self.cycle["label"]
+                last = self._finalize_cycle(completed=True)
                 self.cycle = None
                 await self._close_all_valves()
-                await self._notify("✅ Irrigazione finita", f"{label} completata.")
-                self.hass.bus.async_fire(EVENT_FINISHED, {"label": label})
+                extra = (
+                    f" ~{_fmt_litres(last['litres'])} L stimati."
+                    if last and "litres" in last else ""
+                )
+                await self._notify(
+                    "✅ Irrigazione finita", f"{label} completata.{extra}"
+                )
+                event_data = {"label": label}
+                if last:
+                    event_data["minuti"] = last["minutes"]
+                    if "litres" in last:
+                        event_data["litri_stimati"] = last["litres"]
+                self.hass.bus.async_fire(EVENT_FINISHED, event_data)
                 await self._save()
             elif changed:
                 await self._activate()
@@ -754,6 +890,7 @@ class GiardinoEngine:
             self._emit()
             return
 
+        await self._maybe_auto_reset_season()
         if not self.master or self.postponed_until or self.pending_until:
             return
         for schedule in due_schedules(self.schedules, now, self._fired):
@@ -769,15 +906,27 @@ class GiardinoEngine:
         for zone in self.zones:
             valve_state = self.hass.states.get(zone.get("valve", ""))
             active = any(i["zone_id"] == zone["id"] for i in self.zone_attive())
-            zone_info.append(
-                {
-                    "id": zone["id"],
-                    "name": zone["name"],
-                    "valve": zone.get("valve", ""),
-                    "valve_state": valve_state.state if valve_state else "unknown",
-                    "active": active,
-                }
-            )
+            info: dict[str, Any] = {
+                "id": zone["id"],
+                "name": zone["name"],
+                "valve": zone.get("valve", ""),
+                "valve_state": valve_state.state if valve_state else "unknown",
+                "active": active,
+            }
+            flow = zone_flow_lpm(zone)
+            if flow is not None:
+                info["flow_lpm"] = flow
+            zone_season = (self.season.get("zones") or {}).get(zone["id"])
+            if zone_season:
+                info["minuti_stagione"] = zone_season["minutes"]
+                info["cicli_stagione"] = zone_season["cycles"]
+                if float(zone_season.get("litres_known_minutes") or 0) > 0:
+                    info["litri_stagione"] = zone_season["litres"]
+                    info["litri_stagione_completi"] = (
+                        float(zone_season["litres_known_minutes"])
+                        >= float(zone_season["minutes"])
+                    )
+            zone_info.append(info)
         progress = None
         if self.cycle and self.cycle["total_seconds"]:
             progress = round(
@@ -801,36 +950,8 @@ class GiardinoEngine:
             "ciclo": self.cycle["label"] if self.cycle else None,
             "modalita": self.cycle["mode"] if self.cycle else None,
             "prossima_irrigazione": nxt[0].isoformat() if nxt else None,
-            "prossimo_orario": (
-                {
-                    "id": nxt[1]["id"],
-                    "time": nxt[1]["time"],
-                    "mode": nxt[1].get("mode", "sequenza"),
-                    "durata_totale_minuti": total_duration_minutes(nxt[1]),
-                }
-                if nxt
-                else None
-            ),
-            "orari": [
-                {
-                    "id": s["id"], "time": s["time"],
-                    "weekdays": s.get("weekdays") or [],
-                    "mode": s.get("mode", "sequenza"),
-                    "enabled": s.get("enabled", True),
-                    "durata_totale_minuti": total_duration_minutes(s),
-                    # Minuti per nome zona (compatibilità) e per zone_id
-                    # (serve alla configurazione in plancia).
-                    "zone": {
-                        self.zones_by_id.get(zid, {}).get("name", zid): m
-                        for zid, m in (s.get("zones") or {}).items() if m
-                    },
-                    "zone_minuti": {
-                        zid: m
-                        for zid, m in (s.get("zones") or {}).items() if m
-                    },
-                }
-                for s in self.schedules
-            ],
+            "prossimo_orario": self._schedule_info(nxt[1]) if nxt else None,
+            "orari": [self._schedule_info(s, full=True) for s in self.schedules],
             "battery_entity": self.cfg.get(CONF_BATTERY_ENTITY) or None,
             # Valore reale configurato: vuoto = nessuna notifica.
             "notify_service": self.cfg.get(CONF_NOTIFY_SERVICE) or "",
@@ -846,4 +967,68 @@ class GiardinoEngine:
             **self.rain_settings,
             "salto_pioggia_attivo": self.rain_settings[CONF_RAIN_SKIP_ENABLED],
             "ultimo_salto": self.last_skip,
+            "season_reset_month": self.season_reset_month,
+            "stagione": self._season_info(),
+            "ultimo_ciclo": self.season.get("last_cycle"),
+            **self._cycle_litres_info(),
         }
+
+    def _schedule_info(self, schedule: dict, full: bool = False) -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "id": schedule["id"],
+            "time": schedule["time"],
+            "weekdays": schedule.get("weekdays") or [],
+            "mode": schedule.get("mode", "sequenza"),
+            "enabled": schedule.get("enabled", True),
+            "durata_totale_minuti": total_duration_minutes(schedule),
+        }
+        max_minutes = float(self.cfg.get(CONF_MAX_MINUTES) or DEFAULT_MAX_MINUTES)
+        litri = schedule_estimate_litres(schedule, self.zones_by_id, max_minutes)
+        if litri is not None:
+            info["stima_litri"] = litri
+        if full:
+            # Minuti per nome zona (compatibilità) e per zone_id
+            # (serve alla configurazione in plancia).
+            info["zone"] = {
+                self.zones_by_id.get(zid, {}).get("name", zid): m
+                for zid, m in (schedule.get("zones") or {}).items() if m
+            }
+            info["zone_minuti"] = {
+                zid: m for zid, m in (schedule.get("zones") or {}).items() if m
+            }
+        return info
+
+    def _season_info(self) -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "iniziata": self.season.get("started"),
+            "cicli": self.season.get("cycles", 0),
+            "minuti": self.season.get("minutes", 0.0),
+            "zone": self.season.get("zones") or {},
+            "precedente": self.season.get("previous"),
+        }
+        if self.season_litres_known():
+            info["litri"] = self.season.get("litres", 0.0)
+            info["litri_completi"] = season_litres_complete(self.season)
+        return info
+
+    def _cycle_litres_info(self) -> dict[str, Any]:
+        """Stima litri del ciclo in corso; chiavi omesse se ignota."""
+        if not self.cycle:
+            return {}
+        info: dict[str, Any] = {}
+        planned = queue_estimate_litres(self.cycle["queue"])
+        if planned is not None:
+            info["litri_stimati_ciclo"] = planned
+        so_far = queue_estimate_litres(
+            [
+                {
+                    "minutes": float(i.get("active_seconds") or 0) / 60,
+                    **({"flow_lpm": i["flow_lpm"]} if i.get("flow_lpm") else {}),
+                }
+                for i in self.cycle["queue"]
+                if float(i.get("active_seconds") or 0) > 0
+            ]
+        )
+        if so_far is not None:
+            info["litri_stimati_finora"] = so_far
+        return info

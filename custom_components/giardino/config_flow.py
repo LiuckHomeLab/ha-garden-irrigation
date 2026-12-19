@@ -24,19 +24,21 @@ from .const import (
     CONF_RAIN_POSTPONE_HOURS,
     CONF_RAIN_SKIP_ENABLED,
     CONF_SCHEDULES,
+    CONF_SEASON_RESET_MONTH,
     CONF_SOIL_MOISTURE_ENTITY,
     CONF_SOIL_THRESHOLD_PCT,
     CONF_WEATHER_ENTITY,
     CONF_ZONES,
     DEFAULT_MAX_MINUTES,
-    DEFAULT_NOTIFY_SERVICE,
     DEFAULT_PAUSE_TIMEOUT_MINUTES,
     DEFAULT_PRE_START_WARNING_MINUTES,
+    DEFAULT_SEASON_RESET_MONTH,
     DEFAULT_RAIN_FORECAST_HOURS,
     DEFAULT_RAIN_FORECAST_MM,
     DEFAULT_RAIN_POSTPONE_HOURS,
     DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
+    FLOW_LPM,
     MODE_PARALLEL,
     MODE_SEQUENTIAL,
     RAIN_ACTION_POSTPONE,
@@ -51,6 +53,15 @@ def _slug(name: str) -> str:
     return slug or uuid.uuid4().hex[:8]
 
 
+def _flow_selector():
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0, max=500, step=0.1, unit_of_measurement="L/min",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
 def _zone_schema() -> vol.Schema:
     return vol.Schema(
         {
@@ -58,8 +69,21 @@ def _zone_schema() -> vol.Schema:
             vol.Required("valve"): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain=["valve", "switch"])
             ),
+            # 0 = portata ignota: nessuna stima litri per la zona.
+            vol.Optional(FLOW_LPM, default=0): _flow_selector(),
         }
     )
+
+
+def _zone_from_input(zone_id: str, user_input: dict) -> dict:
+    zone = {"id": zone_id, "name": user_input["name"], "valve": user_input["valve"]}
+    try:
+        flow = float(user_input.get(FLOW_LPM) or 0)
+    except (TypeError, ValueError):
+        flow = 0
+    if flow > 0:
+        zone[FLOW_LPM] = flow
+    return zone
 
 
 class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -69,11 +93,7 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            zone = {
-                "id": _slug(user_input["name"]),
-                "name": user_input["name"],
-                "valve": user_input["valve"],
-            }
+            zone = _zone_from_input(_slug(user_input["name"]), user_input)
             return self.async_create_entry(
                 title="Giardino",
                 data={
@@ -93,6 +113,7 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_RAIN_POSTPONE_HOURS: DEFAULT_RAIN_POSTPONE_HOURS,
                     CONF_PRE_START_WARNING_MINUTES: DEFAULT_PRE_START_WARNING_MINUTES,
                     CONF_PAUSE_TIMEOUT_MINUTES: DEFAULT_PAUSE_TIMEOUT_MINUTES,
+                    CONF_SEASON_RESET_MONTH: DEFAULT_SEASON_RESET_MONTH,
                 },
             )
         schema = vol.Schema(
@@ -101,9 +122,9 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("valve"): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain=["valve", "switch"])
                 ),
-                vol.Optional(
-                    CONF_NOTIFY_SERVICE, default=DEFAULT_NOTIFY_SERVICE
-                ): selector.TextSelector(),
+                # Nessun default personale: vuoto = nessuna notifica.
+                vol.Optional(CONF_NOTIFY_SERVICE): selector.TextSelector(),
+                vol.Optional(FLOW_LPM, default=0): _flow_selector(),
                 vol.Optional(CONF_BATTERY_ENTITY): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="sensor")
                 ),
@@ -130,7 +151,7 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
-                "add_zone", "remove_zone", "add_schedule",
+                "add_zone", "edit_zone", "remove_zone", "add_schedule",
                 "remove_schedule", "general",
             ],
         )
@@ -145,10 +166,61 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                 zone_id = f"{base}_{n}"
                 n += 1
             self.cfg[CONF_ZONES] = self.cfg[CONF_ZONES] + [
-                {"id": zone_id, "name": user_input["name"], "valve": user_input["valve"]}
+                _zone_from_input(zone_id, user_input)
             ]
             return self._save()
         return self.async_show_form(step_id="add_zone", data_schema=_zone_schema())
+
+    async def async_step_edit_zone(self, user_input=None):
+        zones = self.cfg[CONF_ZONES]
+        if user_input is not None:
+            self._edit_zone_id = user_input["zone_id"]
+            return await self.async_step_edit_zone_form()
+        schema = vol.Schema(
+            {
+                vol.Required("zone_id"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(value=z["id"], label=z["name"])
+                            for z in zones
+                        ],
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="edit_zone", data_schema=schema)
+
+    async def async_step_edit_zone_form(self, user_input=None):
+        zone = next(
+            (z for z in self.cfg[CONF_ZONES] if z["id"] == self._edit_zone_id),
+            None,
+        )
+        if zone is None:
+            return self.async_abort(reason="single_instance_allowed")
+        if user_input is not None:
+            updated = _zone_from_input(zone["id"], user_input)
+            self.cfg[CONF_ZONES] = [
+                updated if z["id"] == zone["id"] else z
+                for z in self.cfg[CONF_ZONES]
+            ]
+            return self._save()
+        schema = vol.Schema(
+            {
+                vol.Required("name", default=zone["name"]): selector.TextSelector(),
+                vol.Required("valve"): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["valve", "switch"])
+                ),
+                # 0 svuota la portata (ignota, niente stime litri).
+                vol.Optional(
+                    FLOW_LPM, default=zone.get(FLOW_LPM) or 0
+                ): _flow_selector(),
+            }
+        )
+        schema = self.add_suggested_values_to_schema(
+            schema, {"valve": zone["valve"]}
+        )
+        return self.async_show_form(step_id="edit_zone_form", data_schema=schema)
 
     async def async_step_remove_zone(self, user_input=None):
         zones = self.cfg[CONF_ZONES]
@@ -303,6 +375,10 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                 if user_input.get(CONF_PAUSE_TIMEOUT_MINUTES) is not None
                 else DEFAULT_PAUSE_TIMEOUT_MINUTES
             )
+            month = user_input.get(CONF_SEASON_RESET_MONTH)
+            self.cfg[CONF_SEASON_RESET_MONTH] = (
+                int(month) if month is not None else DEFAULT_SEASON_RESET_MONTH
+            )
             return self._save()
         schema = vol.Schema(
             {
@@ -341,6 +417,17 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0, max=1440, step=1, unit_of_measurement="min",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_SEASON_RESET_MONTH,
+                    default=self.cfg.get(CONF_SEASON_RESET_MONTH)
+                    if self.cfg.get(CONF_SEASON_RESET_MONTH) is not None
+                    else DEFAULT_SEASON_RESET_MONTH,
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=12, step=1,
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),

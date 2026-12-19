@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import EntityCategory
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -27,6 +28,7 @@ async def async_setup_entry(
     entities = [GiardinoButton(engine, *spec) for spec in BUTTONS]
     entities.append(PosticipaButton(engine, 10))
     entities.append(PosticipaButton(engine, 30))
+    entities.append(ResetStagioneButton(engine))
     async_add_entities(entities)
 
 
@@ -52,3 +54,17 @@ class PosticipaButton(GiardinoEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await self.engine.async_posticipa(self._minutes)
+
+
+class ResetStagioneButton(GiardinoEntity, ButtonEntity):
+    _attr_icon = "mdi:calendar-refresh-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, engine: GiardinoEngine) -> None:
+        super().__init__(
+            engine, "reset_stagione", "Reset stagione irrigazione",
+            "giardino_reset_stagione",
+        )
+
+    async def async_press(self) -> None:
+        await self.engine.async_reset_stagione()
