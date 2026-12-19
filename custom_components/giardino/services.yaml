@@ -370,3 +370,149 @@ update_general:
           min: 0
           max: 12
           step: 1
+    water_balance_enabled:
+      name: Bilancio idrico attivo (sostituisce la regola pioggia semplice)
+      required: false
+      default: false
+      selector:
+        boolean:
+    past_rain_entity:
+      name: Sensore pioggia passata, mm nella finestra (opzionale)
+      required: false
+      selector:
+        entity:
+          domain: sensor
+    temperature_entity:
+      name: Sensore temperatura per ET stimata (opzionale)
+      required: false
+      selector:
+        entity:
+          domain: sensor
+    balance_threshold_mm:
+      name: "Bilancio: salta sopra (mm)"
+      required: false
+      default: 4
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.5
+          unit_of_measurement: mm
+    balance_capacity_mm:
+      name: "Bilancio: capacità terreno (mm)"
+      required: false
+      default: 15
+      selector:
+        number:
+          min: 0
+          max: 200
+          step: 1
+          unit_of_measurement: mm
+    balance_forecast_weight_pct:
+      name: "Bilancio: peso pioggia prevista (%)"
+      required: false
+      default: 80
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+    balance_et_factor:
+      name: "Bilancio: coefficiente ET"
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 0.1
+    balance_lookback_days:
+      name: "Bilancio: finestra pioggia passata/ET (giorni)"
+      required: false
+      default: 2
+      selector:
+        number:
+          min: 0
+          max: 14
+          step: 0.5
+          unit_of_measurement: d
+    flow_sensor_entity:
+      name: Sensore portata/consumo acqua (opzionale)
+      required: false
+      selector:
+        entity:
+          domain: sensor
+    flow_sensor_type:
+      name: "Tipo sensore acqua: portata o consumo cumulativo"
+      required: false
+      default: portata
+      selector:
+        select:
+          options:
+            - label: Portata istantanea (L/min)
+              value: portata
+            - label: Consumo cumulativo (L)
+              value: consumo
+    flow_anomaly_enabled:
+      name: Anomalia portata/perdita attiva (solo segnalazione)
+      required: false
+      default: false
+      selector:
+        boolean:
+    flow_anomaly_notify:
+      name: Notifica anomalia portata (serve servizio notifiche)
+      required: false
+      default: true
+      selector:
+        boolean:
+    flow_idle_threshold_lpm:
+      name: Flusso fuori ciclo sopra (L/min)
+      required: false
+      default: 0.5
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 0.1
+          unit_of_measurement: L/min
+    flow_idle_minutes:
+      name: Flusso fuori ciclo per almeno (minuti)
+      required: false
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 1
+          unit_of_measurement: min
+    flow_deviation_pct:
+      name: Portata anomala oltre deviazione (%)
+      required: false
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 5
+          unit_of_measurement: "%"
+    flow_grace_seconds:
+      name: Conferma portata anomala (secondi)
+      required: false
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 10
+          unit_of_measurement: s
+    flow_max_continuous_minutes:
+      name: Flusso continuo massimo (minuti, 0 = tetto zona)
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 5
+          unit_of_measurement: min

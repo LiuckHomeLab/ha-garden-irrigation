@@ -157,3 +157,45 @@ def test_update_general_season_reset_month():
     assert cfg["season_reset_month"] == 0
     expect_error(lambda: ops.update_general(cfg, season_reset_month=13))
     expect_error(lambda: ops.update_general(cfg, season_reset_month=2.5))
+
+
+def test_update_general_balance_and_flow():
+    cfg = base_cfg()  # config vecchia, senza le nuove chiavi
+    ops.update_general(
+        cfg,
+        water_balance_enabled=True,
+        past_rain_entity="sensor.pioggia_48h",
+        temperature_entity="sensor.temperatura_esterna",
+        balance_threshold_mm=5,
+        balance_capacity_mm=20,
+        balance_forecast_weight_pct=70,
+        balance_et_factor=1.2,
+        balance_lookback_days=3,
+        flow_sensor_entity="sensor.contatore_acqua",
+        flow_sensor_type="consumo",
+        flow_anomaly_enabled=True,
+        flow_anomaly_notify=False,
+        flow_idle_threshold_lpm=1,
+        flow_idle_minutes=10,
+        flow_deviation_pct=40,
+        flow_grace_seconds=120,
+        flow_max_continuous_minutes=180,
+    )
+    assert cfg["water_balance_enabled"] is True
+    assert cfg["past_rain_entity"] == "sensor.pioggia_48h"
+    assert cfg["balance_threshold_mm"] == 5 and cfg["balance_et_factor"] == 1.2
+    assert cfg["flow_sensor_type"] == "consumo"
+    assert cfg["flow_anomaly_enabled"] is True and cfg["flow_anomaly_notify"] is False
+    assert cfg["flow_max_continuous_minutes"] == 180
+    # Svuotare le entità resta svuotato; disattivare resta disattivato.
+    ops.update_general(cfg, past_rain_entity="", flow_sensor_entity="",
+                       water_balance_enabled=False, flow_anomaly_enabled=False)
+    assert cfg["past_rain_entity"] == "" and cfg["flow_sensor_entity"] == ""
+    assert cfg["water_balance_enabled"] is False
+    assert cfg["flow_anomaly_enabled"] is False
+    assert cfg["balance_threshold_mm"] == 5  # non toccato
+    expect_error(lambda: ops.update_general(cfg, past_rain_entity="weather.x"))
+    expect_error(lambda: ops.update_general(cfg, flow_sensor_type="litri"))
+    expect_error(lambda: ops.update_general(cfg, balance_forecast_weight_pct=101))
+    expect_error(lambda: ops.update_general(cfg, balance_et_factor=4))
+    expect_error(lambda: ops.update_general(cfg, flow_deviation_pct=-1))

@@ -40,6 +40,27 @@ configurati interamente da interfaccia, senza package YAML.
   se bagnato **salta** l'orario o lo **posticipa** di N ore, con notifica
   ⏭️ e motivo in card. Avvio manuale mai bloccato; meteo/sensore non
   disponibili non bloccano l'irrigazione.
+- **Bilancio idrico** (opzionale, spento di default): al posto della
+  regola pioggia semplice, decisione spiegabile
+  `min(capacità terreno, pioggia passata + peso% × prevista) − ET stimata`
+  (predefiniti: soglia salto 4 mm, capacità 15 mm, peso prevista 80%,
+  finestra 2 giorni, coefficiente ET 1). Pioggia passata da sensore mm
+  opzionale — deve rappresentare la finestra configurata — prevista e
+  temperatura dall'entità meteo (o sensore temperatura dedicato), ET
+  stimata dalla sola temperatura; pioggia in corso e umidità terreno
+  sopra soglia restano veto. Motivo e dati mancanti in card/attributi e
+  in `sensor.giardino_bilancio_idrico`; dati mancanti non bloccano,
+  avvio manuale mai bloccato. È una stima, non una misura del terreno.
+- **Anomalia portata / perdita** (opzionale, spenta di default, solo
+  segnalazione): con sensore portata istantanea (L/min) o consumo
+  cumulativo (L) rileva flusso fuori dal ciclo, portata anomala
+  alta/bassa rispetto alle portate dichiarate delle zone attive e
+  flusso continuo oltre il limite, con soglie e tempi di conferma
+  configurabili. `binary_sensor.giardino_anomalia_portata`,
+  `sensor.giardino_portata_misurata`, evento
+  `giardino_anomalia_portata` e notifica opzionale una volta per
+  anomalia (solo con servizio notifiche configurato). Nessuna chiusura
+  automatica delle valvole oltre alle sicurezze esistenti.
 - **Avviso prima dell'avvio programmato** (predefinito 3 minuti, 0 = nessuno):
   notifica con pulsanti *Avvia ora*, *+10 minuti*, *+30 minuti* e *Annulla*;
   senza intervento il ciclo parte allo scadere dell'avviso. Anche la pausa

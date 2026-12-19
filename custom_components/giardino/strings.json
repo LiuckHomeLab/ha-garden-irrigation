@@ -75,7 +75,24 @@
           "rain_postpone_hours": "Posticipo (ore)",
           "pre_start_warning_minutes": "Avviso prima dell'avvio (minuti, 0 = nessuno)",
           "pause_timeout_minutes": "Timeout pausa (minuti, 0 = nessuno)",
-          "season_reset_month": "Reset stagione automatico (mese 1-12, 0 = solo manuale)"
+          "season_reset_month": "Reset stagione automatico (mese 1-12, 0 = solo manuale)",
+          "water_balance_enabled": "Bilancio idrico attivo (sostituisce la regola pioggia semplice)",
+          "past_rain_entity": "Sensore pioggia passata, mm nella finestra (opzionale)",
+          "temperature_entity": "Sensore temperatura per ET stimata (opzionale)",
+          "balance_threshold_mm": "Bilancio: salta sopra (mm)",
+          "balance_capacity_mm": "Bilancio: capacità terreno (mm)",
+          "balance_forecast_weight_pct": "Bilancio: peso pioggia prevista (%)",
+          "balance_et_factor": "Bilancio: coefficiente ET",
+          "balance_lookback_days": "Bilancio: finestra pioggia passata/ET (giorni)",
+          "flow_sensor_entity": "Sensore portata/consumo acqua (opzionale)",
+          "flow_sensor_type": "Tipo sensore acqua: portata o consumo cumulativo",
+          "flow_anomaly_enabled": "Anomalia portata/perdita attiva (solo segnalazione)",
+          "flow_anomaly_notify": "Notifica anomalia portata (serve servizio notifiche)",
+          "flow_idle_threshold_lpm": "Flusso fuori ciclo sopra (L/min)",
+          "flow_idle_minutes": "Flusso fuori ciclo per almeno (minuti)",
+          "flow_deviation_pct": "Portata anomala oltre deviazione (%)",
+          "flow_grace_seconds": "Conferma portata anomala (secondi)",
+          "flow_max_continuous_minutes": "Flusso continuo massimo (minuti, 0 = tetto zona)"
         }
       },
       "edit_zone": {
@@ -248,6 +265,57 @@
         },
         "season_reset_month": {
           "name": "Reset stagione automatico (mese 1-12, 0 = solo manuale)"
+        },
+        "water_balance_enabled": {
+          "name": "Bilancio idrico attivo (sostituisce la regola pioggia semplice)"
+        },
+        "past_rain_entity": {
+          "name": "Sensore pioggia passata, mm nella finestra (opzionale)"
+        },
+        "temperature_entity": {
+          "name": "Sensore temperatura per ET stimata (opzionale)"
+        },
+        "balance_threshold_mm": {
+          "name": "Bilancio: salta sopra (mm)"
+        },
+        "balance_capacity_mm": {
+          "name": "Bilancio: capacità terreno (mm)"
+        },
+        "balance_forecast_weight_pct": {
+          "name": "Bilancio: peso pioggia prevista (%)"
+        },
+        "balance_et_factor": {
+          "name": "Bilancio: coefficiente ET"
+        },
+        "balance_lookback_days": {
+          "name": "Bilancio: finestra pioggia passata/ET (giorni)"
+        },
+        "flow_sensor_entity": {
+          "name": "Sensore portata/consumo acqua (opzionale)"
+        },
+        "flow_sensor_type": {
+          "name": "Tipo sensore acqua: portata o consumo cumulativo"
+        },
+        "flow_anomaly_enabled": {
+          "name": "Anomalia portata/perdita attiva (solo segnalazione)"
+        },
+        "flow_anomaly_notify": {
+          "name": "Notifica anomalia portata (serve servizio notifiche)"
+        },
+        "flow_idle_threshold_lpm": {
+          "name": "Flusso fuori ciclo sopra (L/min)"
+        },
+        "flow_idle_minutes": {
+          "name": "Flusso fuori ciclo per almeno (minuti)"
+        },
+        "flow_deviation_pct": {
+          "name": "Portata anomala oltre deviazione (%)"
+        },
+        "flow_grace_seconds": {
+          "name": "Conferma portata anomala (secondi)"
+        },
+        "flow_max_continuous_minutes": {
+          "name": "Flusso continuo massimo (minuti, 0 = tetto zona)"
         }
       }
     },

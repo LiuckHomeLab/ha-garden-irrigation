@@ -17,7 +17,7 @@ from .const import DOMAIN, MODE_PARALLEL, MODE_SEQUENTIAL, VERSION
 from .engine import GiardinoEngine, effective_config
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.BUTTON]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.BUTTON]
 CARD_URL = "/giardino/giardino-card.js"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -210,6 +210,23 @@ def _register_services(hass: HomeAssistant) -> None:
                 pre_start_warning_minutes=call.data.get("pre_start_warning_minutes"),
                 pause_timeout_minutes=call.data.get("pause_timeout_minutes"),
                 season_reset_month=call.data.get("season_reset_month"),
+                water_balance_enabled=call.data.get("water_balance_enabled"),
+                past_rain_entity=call.data.get("past_rain_entity"),
+                temperature_entity=call.data.get("temperature_entity"),
+                balance_threshold_mm=call.data.get("balance_threshold_mm"),
+                balance_capacity_mm=call.data.get("balance_capacity_mm"),
+                balance_forecast_weight_pct=call.data.get("balance_forecast_weight_pct"),
+                balance_et_factor=call.data.get("balance_et_factor"),
+                balance_lookback_days=call.data.get("balance_lookback_days"),
+                flow_sensor_entity=call.data.get("flow_sensor_entity"),
+                flow_sensor_type=call.data.get("flow_sensor_type"),
+                flow_anomaly_enabled=call.data.get("flow_anomaly_enabled"),
+                flow_anomaly_notify=call.data.get("flow_anomaly_notify"),
+                flow_idle_threshold_lpm=call.data.get("flow_idle_threshold_lpm"),
+                flow_idle_minutes=call.data.get("flow_idle_minutes"),
+                flow_deviation_pct=call.data.get("flow_deviation_pct"),
+                flow_grace_seconds=call.data.get("flow_grace_seconds"),
+                flow_max_continuous_minutes=call.data.get("flow_max_continuous_minutes"),
             ),
         )
 
@@ -280,6 +297,23 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional("pre_start_warning_minutes"): vol.Coerce(float),
             vol.Optional("pause_timeout_minutes"): vol.Coerce(float),
             vol.Optional("season_reset_month"): vol.Coerce(float),
+            vol.Optional("water_balance_enabled"): cv.boolean,
+            vol.Optional("past_rain_entity"): cv.string,
+            vol.Optional("temperature_entity"): cv.string,
+            vol.Optional("balance_threshold_mm"): vol.Coerce(float),
+            vol.Optional("balance_capacity_mm"): vol.Coerce(float),
+            vol.Optional("balance_forecast_weight_pct"): vol.Coerce(float),
+            vol.Optional("balance_et_factor"): vol.Coerce(float),
+            vol.Optional("balance_lookback_days"): vol.Coerce(float),
+            vol.Optional("flow_sensor_entity"): cv.string,
+            vol.Optional("flow_sensor_type"): vol.In(["portata", "consumo"]),
+            vol.Optional("flow_anomaly_enabled"): cv.boolean,
+            vol.Optional("flow_anomaly_notify"): cv.boolean,
+            vol.Optional("flow_idle_threshold_lpm"): vol.Coerce(float),
+            vol.Optional("flow_idle_minutes"): vol.Coerce(float),
+            vol.Optional("flow_deviation_pct"): vol.Coerce(float),
+            vol.Optional("flow_grace_seconds"): vol.Coerce(float),
+            vol.Optional("flow_max_continuous_minutes"): vol.Coerce(float),
         }),
     )
 

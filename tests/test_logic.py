@@ -207,3 +207,149 @@ def test_season_reset_due():
     assert season_reset_due(season, dt.date(2028, 4, 1), 0) is False
     fresh = empty_season("2028-04-01T00:00:00+02:00")
     assert season_reset_due(fresh, dt.date(2028, 5, 1), 4) is False
+
+
+from logic import (  # noqa: E402
+    convert_flow_to_lpm,
+    convert_precipitation_to_mm,
+    convert_temperature_to_c,
+    convert_volume_to_litres,
+    cumulative_flow_lpm,
+    estimate_et_mm_day,
+    evaluate_flow_anomalies,
+    evaluate_water_balance,
+    flow_deviation,
+    forecast_temperature_c,
+)
+
+BALANCE = {
+    "water_balance_enabled": True,
+    "balance_threshold_mm": 4,
+    "balance_capacity_mm": 15,
+    "balance_forecast_weight_pct": 80,
+    "balance_et_factor": 1,
+    "balance_lookback_days": 2,
+    "soil_threshold_pct": 60,
+}
+
+
+def test_et_estimate():
+    assert estimate_et_mm_day(25) == 3.0
+    assert estimate_et_mm_day(5) == 0.0
+    assert estimate_et_mm_day(50) == 6.75  # tetto 7 x fattore
+    assert estimate_et_mm_day(25, factor=0.5) == 1.5
+    assert estimate_et_mm_day(None) is None  # ignota, mai inventata
+
+
+def test_water_balance_skip_and_irrigate():
+    # 8 passata + 2 prevista x80% - ET 3x2 = 3.6 < 4: irriga, motivo chiaro.
+    d = evaluate_water_balance(BALANCE, "sunny", 8, 2, None, 25)
+    assert d["skip"] is False and d["balance_mm"] == 3.6
+    assert "bilancio idrico 3.6 mm" in d["reason"] and "ET stimata 6 mm" in d["reason"]
+    # Più pioggia passata: sopra soglia, salta.
+    d = evaluate_water_balance(BALANCE, "cloudy", 12, 2, None, 25)
+    assert d["skip"] is True and d["balance_mm"] == 7.6
+    # Capacità terreno: 100 mm passati non contano oltre 15.
+    d = evaluate_water_balance(BALANCE, "cloudy", 100, 0, None, 25)
+    assert d["balance_mm"] == 9.0
+    # Caldo forte asciuga: ET alta porta sotto soglia.
+    d = evaluate_water_balance(BALANCE, "sunny", 8, 0, None, 35)
+    assert d["skip"] is False and d["et_mm"] == 9.0
+
+
+def test_water_balance_vetoes_and_missing_data():
+    assert evaluate_water_balance(BALANCE, "rainy", 0, 0, 10, 25)["skip"] is True
+    d = evaluate_water_balance(BALANCE, "sunny", 0, 0, 72, 25)
+    assert d["skip"] is True and "72%" in d["reason"]
+    # Senza pioggia passata né prevista: ignoto, non blocca.
+    d = evaluate_water_balance(BALANCE, "sunny", None, None, 30, 25)
+    assert d["skip"] is False and d["balance_mm"] is None
+    assert "pioggia passata" in d["dati_mancanti"]
+    # Solo prevista, senza temperatura: ET omessa e dichiarata.
+    d = evaluate_water_balance(BALANCE, "cloudy", None, 10, None, None)
+    assert d["balance_mm"] == 8.0 and d["skip"] is True
+    assert "temperatura/ET" in d["dati_mancanti"] and d["et_mm"] is None
+    # Disattivato: mai salto dal modello.
+    d = evaluate_water_balance({**BALANCE, "water_balance_enabled": False},
+                               "rainy", 50, 50, 90, 10)
+    assert d["skip"] is False
+
+
+def test_forecast_temperature_window():
+    now = dt.datetime(2026, 7, 15, 21, 30, tzinfo=dt.timezone.utc)
+    forecast = [
+        {"datetime": "2026-07-15T21:00:00+00:00", "temperature": 28},
+        {"datetime": "2026-07-15T23:00:00+00:00", "temperature": 24},
+        {"datetime": "2026-07-16T10:00:00+00:00", "temperature": 35},  # fuori
+        {"datetime": "2026-07-15T22:00:00+00:00"},                      # senza temp
+    ]
+    assert forecast_temperature_c(forecast, now, 12) == 26.0
+    assert forecast_temperature_c([], now, 12) is None
+    assert forecast_temperature_c([{"condition": "sunny"}], now, 12) is None
+
+
+FLOW = {
+    "flow_anomaly_enabled": True,
+    "flow_idle_threshold_lpm": 0.5,
+    "flow_idle_minutes": 5,
+    "flow_deviation_pct": 50,
+    "flow_grace_seconds": 60,
+}
+
+
+def test_flow_conversions_and_cumulative():
+    assert convert_flow_to_lpm(600, "L/h") == 10
+    assert convert_flow_to_lpm(0.6, "m³/h") == 10
+    assert convert_flow_to_lpm(10, None) == 10  # ignota = L/min
+    assert convert_flow_to_lpm("x", "L/min") is None
+    assert convert_volume_to_litres(2, "m³") == 2000
+    assert convert_precipitation_to_mm(1, "in") == 25.4
+    assert convert_temperature_to_c(77, "°F") == 25.0
+    # 20 L in 2 minuti = 10 L/min; finestra corta o reset = ignota.
+    assert cumulative_flow_lpm([(0, 100), (120, 120)]) == 10
+    assert cumulative_flow_lpm([(0, 100), (10, 101)]) is None
+    assert cumulative_flow_lpm([(0, 100), (120, 5)]) is None
+
+
+def test_flow_anomaly_outside_cycle():
+    assert evaluate_flow_anomalies(FLOW, 3, irrigating=False,
+                                   outside_cycle_minutes=4) == []
+    anomalies = evaluate_flow_anomalies(FLOW, 3, irrigating=False,
+                                        outside_cycle_minutes=6)
+    assert [a["type"] for a in anomalies] == ["flusso_fuori_ciclo"]
+    assert "possibile perdita" in anomalies[0]["reason"]
+    # Sotto soglia o in ciclo: nessuna anomalia fuori ciclo.
+    assert evaluate_flow_anomalies(FLOW, 0.4, irrigating=False,
+                                   outside_cycle_minutes=60) == []
+    assert evaluate_flow_anomalies(FLOW, 3, irrigating=True,
+                                   outside_cycle_minutes=60) == []
+
+
+def test_flow_anomaly_deviation_and_duration():
+    assert flow_deviation(16, 10, 50) == "alta"
+    assert flow_deviation(4, 10, 50) == "bassa"
+    assert flow_deviation(12, 10, 50) is None
+    assert flow_deviation(16, None, 50) is None  # atteso ignoto: niente
+    # Deviazione non ancora confermata (grazia 60 s): nessuna anomalia.
+    assert evaluate_flow_anomalies(FLOW, 20, 10, irrigating=True,
+                                   deviation_minutes=0.5) == []
+    anomalies = evaluate_flow_anomalies(FLOW, 20, 10, irrigating=True,
+                                        deviation_minutes=2)
+    assert [a["type"] for a in anomalies] == ["portata_anomala"]
+    assert "20 L/min contro 10" in anomalies[0]["reason"]
+    # Portata quasi zero in irrigazione: anomala bassa.
+    anomalies = evaluate_flow_anomalies(FLOW, 0, 10, irrigating=True,
+                                        deviation_minutes=2)
+    assert anomalies[0]["type"] == "portata_anomala" and "bassa" in anomalies[0]["reason"]
+    # Durata eccessiva anche fuori ciclo, oltre il limite.
+    anomalies = evaluate_flow_anomalies(
+        FLOW, 3, irrigating=False, outside_cycle_minutes=300,
+        continuous_minutes=300, max_continuous_minutes=240)
+    assert [a["type"] for a in anomalies] == [
+        "flusso_fuori_ciclo", "durata_eccessiva"]
+    # Disattivata o sensore ignoto: mai anomalie.
+    assert evaluate_flow_anomalies({**FLOW, "flow_anomaly_enabled": False},
+                                   99, 1, irrigating=False,
+                                   outside_cycle_minutes=999) == []
+    assert evaluate_flow_anomalies(FLOW, None, 1, irrigating=False,
+                                   outside_cycle_minutes=999) == []

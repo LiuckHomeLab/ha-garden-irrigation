@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTime, UnitOfVolume
+from homeassistant.const import UnitOfLength, UnitOfTime, UnitOfVolume, UnitOfVolumeFlowRate
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -37,6 +37,12 @@ async def async_setup_entry(
         CicliStagioneSensor(engine),
         UltimoCicloLitriSensor(engine),
     ]
+    # Sensori opzionali solo se la funzione è configurata (come i litri
+    # per zona): il salvataggio opzioni ricarica e li crea.
+    if engine.rain_settings.get("water_balance_enabled"):
+        entities.append(BilancioIdricoSensor(engine))
+    if engine.flow_settings.get("flow_sensor_entity"):
+        entities.append(PortataMisurataSensor(engine))
     entities += [ZonaSensor(engine, zone) for zone in engine.zones]
     # Litri stagionali per zona solo dove la portata è nota: senza
     # portata un sensore a 0 sarebbe un numero inventato.
@@ -217,8 +223,10 @@ class CicliStagioneSensor(_StagioneSensor):
 
 
 class UltimoCicloLitriSensor(GiardinoEntity, SensorEntity):
+    # Niente device_class water: ammette solo total/total_increasing,
+    # mentre i litri dell'ultimo ciclo sono una misura che sale e
+    # scende (measurement) — la combinazione generava un warning HA.
     _attr_icon = "mdi:water-outline"
-    _attr_device_class = SensorDeviceClass.WATER
     _attr_native_unit_of_measurement = UnitOfVolume.LITERS
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 0
@@ -273,3 +281,56 @@ class ZonaLitriStagioneSensor(_StagioneSensor):
             "cicli_stagione": zone_season.get("cycles", 0),
         }
         return attrs
+
+
+class BilancioIdricoSensor(GiardinoEntity, SensorEntity):
+    """Bilancio idrico stimato in mm (ultima decisione calcolata)."""
+
+    _attr_icon = "mdi:water-percent"
+    _attr_device_class = SensorDeviceClass.PRECIPITATION
+    _attr_native_unit_of_measurement = UnitOfLength.MILLIMETERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, engine: GiardinoEngine) -> None:
+        super().__init__(
+            engine, "bilancio_idrico", "Bilancio idrico",
+            "giardino_bilancio_idrico",
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        decision = self.engine.last_decision or {}
+        return decision.get("balance_mm")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"decisione": self.engine.last_decision}
+
+
+class PortataMisurataSensor(GiardinoEntity, SensorEntity):
+    """Portata misurata dal sensore configurato, in L/min."""
+
+    _attr_icon = "mdi:water-pump"
+    _attr_device_class = SensorDeviceClass.VOLUME_FLOW_RATE
+    _attr_native_unit_of_measurement = UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, engine: GiardinoEngine) -> None:
+        super().__init__(
+            engine, "portata_misurata", "Portata misurata",
+            "giardino_portata_misurata",
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        return self.engine.flow_lpm
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "portata_attesa_l_min": self.engine.flow_expected_lpm,
+            "anomalie": self.engine.anomalies,
+            "ultima_anomalia": self.engine.last_anomaly,
+        }

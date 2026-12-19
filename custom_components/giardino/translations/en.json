@@ -75,7 +75,24 @@
           "rain_postpone_hours": "Postpone by (hours)",
           "pre_start_warning_minutes": "Pre-start warning (minutes, 0 = none)",
           "pause_timeout_minutes": "Pause timeout (minutes, 0 = none)",
-          "season_reset_month": "Automatic season reset (month 1-12, 0 = manual only)"
+          "season_reset_month": "Automatic season reset (month 1-12, 0 = manual only)",
+          "water_balance_enabled": "Water balance enabled (replaces simple rain rule)",
+          "past_rain_entity": "Past rain sensor, mm in window (optional)",
+          "temperature_entity": "Temperature sensor for estimated ET (optional)",
+          "balance_threshold_mm": "Balance: skip above (mm)",
+          "balance_capacity_mm": "Balance: soil capacity (mm)",
+          "balance_forecast_weight_pct": "Balance: forecast rain weight (%)",
+          "balance_et_factor": "Balance: ET coefficient",
+          "balance_lookback_days": "Balance: past rain/ET window (days)",
+          "flow_sensor_entity": "Water flow/total sensor (optional)",
+          "flow_sensor_type": "Water sensor type: flow rate or cumulative total",
+          "flow_anomaly_enabled": "Flow/leak anomaly enabled (alert only)",
+          "flow_anomaly_notify": "Notify flow anomaly (needs notify service)",
+          "flow_idle_threshold_lpm": "Flow outside cycle above (L/min)",
+          "flow_idle_minutes": "Flow outside cycle for at least (minutes)",
+          "flow_deviation_pct": "Abnormal flow beyond deviation (%)",
+          "flow_grace_seconds": "Abnormal flow confirmation (seconds)",
+          "flow_max_continuous_minutes": "Max continuous flow (minutes, 0 = zone cap)"
         }
       },
       "edit_zone": {
@@ -248,6 +265,57 @@
         },
         "season_reset_month": {
           "name": "Automatic season reset (month 1-12, 0 = manual only)"
+        },
+        "water_balance_enabled": {
+          "name": "Water balance enabled (replaces simple rain rule)"
+        },
+        "past_rain_entity": {
+          "name": "Past rain sensor, mm in window (optional)"
+        },
+        "temperature_entity": {
+          "name": "Temperature sensor for estimated ET (optional)"
+        },
+        "balance_threshold_mm": {
+          "name": "Balance: skip above (mm)"
+        },
+        "balance_capacity_mm": {
+          "name": "Balance: soil capacity (mm)"
+        },
+        "balance_forecast_weight_pct": {
+          "name": "Balance: forecast rain weight (%)"
+        },
+        "balance_et_factor": {
+          "name": "Balance: ET coefficient"
+        },
+        "balance_lookback_days": {
+          "name": "Balance: past rain/ET window (days)"
+        },
+        "flow_sensor_entity": {
+          "name": "Water flow/total sensor (optional)"
+        },
+        "flow_sensor_type": {
+          "name": "Water sensor type: flow rate or cumulative total"
+        },
+        "flow_anomaly_enabled": {
+          "name": "Flow/leak anomaly enabled (alert only)"
+        },
+        "flow_anomaly_notify": {
+          "name": "Notify flow anomaly (needs notify service)"
+        },
+        "flow_idle_threshold_lpm": {
+          "name": "Flow outside cycle above (L/min)"
+        },
+        "flow_idle_minutes": {
+          "name": "Flow outside cycle for at least (minutes)"
+        },
+        "flow_deviation_pct": {
+          "name": "Abnormal flow beyond deviation (%)"
+        },
+        "flow_grace_seconds": {
+          "name": "Abnormal flow confirmation (seconds)"
+        },
+        "flow_max_continuous_minutes": {
+          "name": "Max continuous flow (minutes, 0 = zone cap)"
         }
       }
     },

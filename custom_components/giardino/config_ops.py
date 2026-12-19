@@ -35,6 +35,24 @@ CONF_RAIN_POSTPONE_HOURS = "rain_postpone_hours"
 CONF_PRE_START_WARNING_MINUTES = "pre_start_warning_minutes"
 CONF_PAUSE_TIMEOUT_MINUTES = "pause_timeout_minutes"
 CONF_SEASON_RESET_MONTH = "season_reset_month"
+CONF_WATER_BALANCE_ENABLED = "water_balance_enabled"
+CONF_PAST_RAIN_ENTITY = "past_rain_entity"
+CONF_TEMPERATURE_ENTITY = "temperature_entity"
+CONF_BALANCE_THRESHOLD_MM = "balance_threshold_mm"
+CONF_BALANCE_CAPACITY_MM = "balance_capacity_mm"
+CONF_BALANCE_FORECAST_WEIGHT_PCT = "balance_forecast_weight_pct"
+CONF_BALANCE_ET_FACTOR = "balance_et_factor"
+CONF_BALANCE_LOOKBACK_DAYS = "balance_lookback_days"
+CONF_FLOW_SENSOR_ENTITY = "flow_sensor_entity"
+CONF_FLOW_SENSOR_TYPE = "flow_sensor_type"
+CONF_FLOW_ANOMALY_ENABLED = "flow_anomaly_enabled"
+CONF_FLOW_ANOMALY_NOTIFY = "flow_anomaly_notify"
+CONF_FLOW_IDLE_THRESHOLD_LPM = "flow_idle_threshold_lpm"
+CONF_FLOW_IDLE_MINUTES = "flow_idle_minutes"
+CONF_FLOW_DEVIATION_PCT = "flow_deviation_pct"
+CONF_FLOW_GRACE_SECONDS = "flow_grace_seconds"
+CONF_FLOW_MAX_CONTINUOUS_MINUTES = "flow_max_continuous_minutes"
+FLOW_SENSOR_TYPES = ("portata", "consumo")
 FLOW_LPM = "flow_lpm"
 # Sentinella: campo non passato (da non confondere con svuotato).
 KEEP = object()
@@ -264,6 +282,23 @@ def update_general(
     pre_start_warning_minutes: float | None = None,
     pause_timeout_minutes: float | None = None,
     season_reset_month: float | None = None,
+    water_balance_enabled: bool | None = None,
+    past_rain_entity: str | None = None,
+    temperature_entity: str | None = None,
+    balance_threshold_mm: float | None = None,
+    balance_capacity_mm: float | None = None,
+    balance_forecast_weight_pct: float | None = None,
+    balance_et_factor: float | None = None,
+    balance_lookback_days: float | None = None,
+    flow_sensor_entity: str | None = None,
+    flow_sensor_type: str | None = None,
+    flow_anomaly_enabled: bool | None = None,
+    flow_anomaly_notify: bool | None = None,
+    flow_idle_threshold_lpm: float | None = None,
+    flow_idle_minutes: float | None = None,
+    flow_deviation_pct: float | None = None,
+    flow_grace_seconds: float | None = None,
+    flow_max_continuous_minutes: float | None = None,
 ) -> None:
     """Aggiorna solo i campi passati; stringa vuota = campo svuotato."""
     if notify_service is not None:
@@ -340,6 +375,72 @@ def update_general(
         if month != int(month):
             raise ValueError("Mese reset stagione: intero tra 0 e 12")
         cfg[CONF_SEASON_RESET_MONTH] = int(month)
+    if water_balance_enabled is not None:
+        cfg[CONF_WATER_BALANCE_ENABLED] = bool(water_balance_enabled)
+    if past_rain_entity is not None:
+        cfg[CONF_PAST_RAIN_ENTITY] = _validate_optional_entity(
+            past_rain_entity, "sensor", "Sensore pioggia passata"
+        )
+    if temperature_entity is not None:
+        cfg[CONF_TEMPERATURE_ENTITY] = _validate_optional_entity(
+            temperature_entity, "sensor", "Sensore temperatura"
+        )
+    if balance_threshold_mm is not None:
+        cfg[CONF_BALANCE_THRESHOLD_MM] = _validate_number(
+            balance_threshold_mm, "Soglia bilancio idrico (mm)", 0, 100
+        )
+    if balance_capacity_mm is not None:
+        cfg[CONF_BALANCE_CAPACITY_MM] = _validate_number(
+            balance_capacity_mm, "Capacità terreno bilancio (mm)", 0, 200
+        )
+    if balance_forecast_weight_pct is not None:
+        cfg[CONF_BALANCE_FORECAST_WEIGHT_PCT] = _validate_number(
+            balance_forecast_weight_pct, "Peso pioggia prevista (%)", 0, 100
+        )
+    if balance_et_factor is not None:
+        cfg[CONF_BALANCE_ET_FACTOR] = _validate_number(
+            balance_et_factor, "Coefficiente ET", 0, 3
+        )
+    if balance_lookback_days is not None:
+        cfg[CONF_BALANCE_LOOKBACK_DAYS] = _validate_number(
+            balance_lookback_days, "Finestra bilancio (giorni)", 0, 14
+        )
+    if flow_sensor_entity is not None:
+        cfg[CONF_FLOW_SENSOR_ENTITY] = _validate_optional_entity(
+            flow_sensor_entity, "sensor", "Sensore portata/consumo"
+        )
+    if flow_sensor_type is not None:
+        if flow_sensor_type not in FLOW_SENSOR_TYPES:
+            raise ValueError(
+                f"Tipo sensore portata non valido: {flow_sensor_type} "
+                "(portata o consumo)"
+            )
+        cfg[CONF_FLOW_SENSOR_TYPE] = flow_sensor_type
+    if flow_anomaly_enabled is not None:
+        cfg[CONF_FLOW_ANOMALY_ENABLED] = bool(flow_anomaly_enabled)
+    if flow_anomaly_notify is not None:
+        cfg[CONF_FLOW_ANOMALY_NOTIFY] = bool(flow_anomaly_notify)
+    if flow_idle_threshold_lpm is not None:
+        cfg[CONF_FLOW_IDLE_THRESHOLD_LPM] = _validate_number(
+            flow_idle_threshold_lpm, "Soglia flusso fuori ciclo (L/min)", 0, 500
+        )
+    if flow_idle_minutes is not None:
+        cfg[CONF_FLOW_IDLE_MINUTES] = _validate_number(
+            flow_idle_minutes, "Conferma flusso fuori ciclo (minuti)", 0, 1440
+        )
+    if flow_deviation_pct is not None:
+        cfg[CONF_FLOW_DEVIATION_PCT] = _validate_number(
+            flow_deviation_pct, "Deviazione portata anomala (%)", 0, 500
+        )
+    if flow_grace_seconds is not None:
+        cfg[CONF_FLOW_GRACE_SECONDS] = _validate_number(
+            flow_grace_seconds, "Grazia portata anomala (secondi)", 0, 3600
+        )
+    if flow_max_continuous_minutes is not None:
+        cfg[CONF_FLOW_MAX_CONTINUOUS_MINUTES] = _validate_number(
+            flow_max_continuous_minutes,
+            "Flusso continuo massimo (minuti, 0 = tetto zona)", 0, 1440,
+        )
 
 
 def copy_config(cfg: dict) -> dict:

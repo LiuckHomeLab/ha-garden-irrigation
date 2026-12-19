@@ -1,6 +1,6 @@
 // Giardino card — custom:giardino-card + custom:giardino-summary-card
 // VERSION deve restare allineata a manifest.json / const.py (cache card).
-const VERSION = "0.1.8";
+const VERSION = "0.1.9";
 const DEFAULT_ENTITY = "sensor.giardino_irrigazione_stato";
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
 const DAY_SHORT = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -108,6 +108,20 @@ class GiardinoCard extends HTMLElement {
         <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
       </div>
       <div class="g-crow">
+        <div class="g-cmain">⚖️ Bilancio idrico
+          <div class="g-csub">${a.water_balance_enabled
+            ? `Salta sopra ${a.balance_threshold_mm ?? 4} mm · capacità ${a.balance_capacity_mm ?? 15} mm · prevista x${a.balance_forecast_weight_pct ?? 80}% · ET x${a.balance_et_factor ?? 1}/${a.balance_lookback_days ?? 2} giorni${a.past_rain_entity ? ` · passata ${esc(a.past_rain_entity)}` : ""}${a.ultima_decisione_bilancio ? `<br>Ultima decisione: ${esc(a.ultima_decisione_bilancio.reason || "")}` : ""}`
+            : "Spento (vale la regola pioggia semplice)"}</div></div>
+        <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
+      </div>
+      <div class="g-crow">
+        <div class="g-cmain">🚨 Anomalia portata / perdita
+          <div class="g-csub">${a.flow_anomaly_enabled && a.flow_sensor_entity
+            ? `${esc(a.flow_sensor_entity)} (${a.flow_sensor_type === "consumo" ? "consumo cumulativo" : "portata"}) · fuori ciclo >${a.flow_idle_threshold_lpm ?? 0.5} L/min per ${a.flow_idle_minutes ?? 5} min · deviazione >${a.flow_deviation_pct ?? 50}% · solo segnalazione, nessuna chiusura automatica${a.anomalia_portata && a.anomalia_portata.attiva ? `<br>⚠️ ${esc((a.anomalia_portata.motivi || []).join("; "))}` : ""}`
+            : "Spenta"}</div></div>
+        <button class="g-iconbtn" data-cfg="edit-general" title="Modifica">✏️</button>
+      </div>
+      <div class="g-crow">
         <div class="g-cmain">💧 Stagione
           <div class="g-csub">${a.stagione ? `${a.stagione.litri != null ? `~${Math.round(a.stagione.litri)} L stimati${a.stagione.litri_completi ? "" : " (parziali)"} · ` : ""}${Math.round(a.stagione.minuti || 0)} min · ${a.stagione.cicli || 0} cicli${a.season_reset_month ? ` · reset automatico mese ${a.season_reset_month}` : ""}` : "—"}</div></div>
         <button class="g-btn ghost" data-cfg="reset-season">Reset stagione</button>
@@ -207,6 +221,62 @@ class GiardinoCard extends HTMLElement {
       <label class="g-clabel">Posticipo (ore)
         <input class="g-cinput" data-field="rain_postpone_hours" type="number"
           min="1" max="168" step="1" value="${esc(e.rain_postpone_hours)}"></label>
+      <div class="g-csec">⚖️ Bilancio idrico</div>
+      <label class="g-check">
+        <input data-field="water_balance_enabled" type="checkbox" ${e.water_balance_enabled ? "checked" : ""}>
+        Usa il bilancio idrico al posto della regola pioggia semplice (solo avvii programmati, manuale mai bloccato)</label>
+      <label class="g-clabel">Sensore pioggia passata (mm nella finestra sotto)
+        <div data-picker="past_rain_entity"></div></label>
+      <label class="g-clabel">Sensore temperatura per ET stimata (vuoto = meteo)
+        <div data-picker="temperature_entity"></div></label>
+      <div class="g-cgrid">
+        <label class="g-clabel">Salta sopra bilancio (mm)
+          <input class="g-cinput" data-field="balance_threshold_mm" type="number"
+            min="0" max="100" step="0.5" value="${esc(e.balance_threshold_mm)}"></label>
+        <label class="g-clabel">Capacità terreno (mm)
+          <input class="g-cinput" data-field="balance_capacity_mm" type="number"
+            min="0" max="200" step="1" value="${esc(e.balance_capacity_mm)}"></label>
+        <label class="g-clabel">Peso pioggia prevista (%)
+          <input class="g-cinput" data-field="balance_forecast_weight_pct" type="number"
+            min="0" max="100" step="5" value="${esc(e.balance_forecast_weight_pct)}"></label>
+        <label class="g-clabel">Coefficiente ET
+          <input class="g-cinput" data-field="balance_et_factor" type="number"
+            min="0" max="3" step="0.1" value="${esc(e.balance_et_factor)}"></label>
+        <label class="g-clabel">Finestra passata/ET (giorni)
+          <input class="g-cinput" data-field="balance_lookback_days" type="number"
+            min="0" max="14" step="0.5" value="${esc(e.balance_lookback_days)}"></label>
+      </div>
+      <div class="g-csec">🚨 Anomalia portata / perdita</div>
+      <label class="g-check">
+        <input data-field="flow_anomaly_enabled" type="checkbox" ${e.flow_anomaly_enabled ? "checked" : ""}>
+        Segnala flusso fuori ciclo, portata anomala e durata eccessiva (mai chiusura automatica)</label>
+      <label class="g-clabel">Sensore portata/consumo acqua
+        <div data-picker="flow_sensor_entity"></div></label>
+      <label class="g-clabel">Tipo sensore
+        <select class="g-cinput" data-field="flow_sensor_type">
+          <option value="portata" ${e.flow_sensor_type === "consumo" ? "" : "selected"}>Portata istantanea (L/min)</option>
+          <option value="consumo" ${e.flow_sensor_type === "consumo" ? "selected" : ""}>Consumo cumulativo (L)</option>
+        </select></label>
+      <label class="g-check">
+        <input data-field="flow_anomaly_notify" type="checkbox" ${e.flow_anomaly_notify ? "checked" : ""}>
+        Notifica anomalia (serve il servizio notifiche sopra)</label>
+      <div class="g-cgrid">
+        <label class="g-clabel">Fuori ciclo sopra (L/min)
+          <input class="g-cinput" data-field="flow_idle_threshold_lpm" type="number"
+            min="0" max="500" step="0.1" value="${esc(e.flow_idle_threshold_lpm)}"></label>
+        <label class="g-clabel">Fuori ciclo per (minuti)
+          <input class="g-cinput" data-field="flow_idle_minutes" type="number"
+            min="0" max="1440" step="1" value="${esc(e.flow_idle_minutes)}"></label>
+        <label class="g-clabel">Deviazione anomala (%)
+          <input class="g-cinput" data-field="flow_deviation_pct" type="number"
+            min="0" max="500" step="5" value="${esc(e.flow_deviation_pct)}"></label>
+        <label class="g-clabel">Conferma deviazione (secondi)
+          <input class="g-cinput" data-field="flow_grace_seconds" type="number"
+            min="0" max="3600" step="10" value="${esc(e.flow_grace_seconds)}"></label>
+        <label class="g-clabel">Flusso continuo max (min, 0 = tetto zona)
+          <input class="g-cinput" data-field="flow_max_continuous_minutes" type="number"
+            min="0" max="1440" step="5" value="${esc(e.flow_max_continuous_minutes)}"></label>
+      </div>
       <label class="g-clabel">Reset stagione automatico (mese 1-12, 0 = solo manuale)
         <input class="g-cinput" data-field="season_reset_month" type="number"
           min="0" max="12" step="1" value="${esc(e.season_reset_month ?? 0)}"></label>
@@ -283,6 +353,23 @@ class GiardinoCard extends HTMLElement {
             soil_threshold_pct: a.soil_threshold_pct ?? 60,
             rain_action: a.rain_action || "salta",
             rain_postpone_hours: a.rain_postpone_hours ?? 24,
+            water_balance_enabled: !!a.water_balance_enabled,
+            past_rain_entity: a.past_rain_entity || "",
+            temperature_entity: a.temperature_entity || "",
+            balance_threshold_mm: a.balance_threshold_mm ?? 4,
+            balance_capacity_mm: a.balance_capacity_mm ?? 15,
+            balance_forecast_weight_pct: a.balance_forecast_weight_pct ?? 80,
+            balance_et_factor: a.balance_et_factor ?? 1,
+            balance_lookback_days: a.balance_lookback_days ?? 2,
+            flow_sensor_entity: a.flow_sensor_entity || "",
+            flow_sensor_type: a.flow_sensor_type || "portata",
+            flow_anomaly_enabled: !!a.flow_anomaly_enabled,
+            flow_anomaly_notify: a.flow_anomaly_notify !== false,
+            flow_idle_threshold_lpm: a.flow_idle_threshold_lpm ?? 0.5,
+            flow_idle_minutes: a.flow_idle_minutes ?? 5,
+            flow_deviation_pct: a.flow_deviation_pct ?? 50,
+            flow_grace_seconds: a.flow_grace_seconds ?? 60,
+            flow_max_continuous_minutes: a.flow_max_continuous_minutes ?? 0,
             season_reset_month: a.season_reset_month ?? 0 };
         } else if (act === "cancel") {
           ui.edit = null; ui.error = null;
@@ -359,6 +446,23 @@ class GiardinoCard extends HTMLElement {
         soil_threshold_pct: Number(e.soil_threshold_pct ?? 60),
         rain_action: e.rain_action || "salta",
         rain_postpone_hours: Number(e.rain_postpone_hours || 24),
+        water_balance_enabled: !!e.water_balance_enabled,
+        past_rain_entity: e.past_rain_entity || "",
+        temperature_entity: e.temperature_entity || "",
+        balance_threshold_mm: Number(e.balance_threshold_mm ?? 4),
+        balance_capacity_mm: Number(e.balance_capacity_mm ?? 15),
+        balance_forecast_weight_pct: Number(e.balance_forecast_weight_pct ?? 80),
+        balance_et_factor: Number(e.balance_et_factor ?? 1),
+        balance_lookback_days: Number(e.balance_lookback_days ?? 2),
+        flow_sensor_entity: e.flow_sensor_entity || "",
+        flow_sensor_type: e.flow_sensor_type || "portata",
+        flow_anomaly_enabled: !!e.flow_anomaly_enabled,
+        flow_anomaly_notify: !!e.flow_anomaly_notify,
+        flow_idle_threshold_lpm: Number(e.flow_idle_threshold_lpm ?? 0.5),
+        flow_idle_minutes: Number(e.flow_idle_minutes ?? 5),
+        flow_deviation_pct: Number(e.flow_deviation_pct ?? 50),
+        flow_grace_seconds: Number(e.flow_grace_seconds ?? 60),
+        flow_max_continuous_minutes: Number(e.flow_max_continuous_minutes ?? 0),
         season_reset_month: Number(e.season_reset_month ?? 0),
       });
     }
@@ -473,6 +577,8 @@ class GiardinoCard extends HTMLElement {
         </div>
         ${progress}
         ${a.rain_skip_enabled ? `<div class="g-rain">🌧️ Salto pioggia attivo${a.ultimo_salto ? ` · ultimo ${a.ultimo_salto.action === "posticipa" ? "posticipo" : "salto"} ${fmtNext(a.ultimo_salto.when).toLowerCase()}: ${esc(a.ultimo_salto.reason || "")}` : ""}</div>` : ""}
+        ${a.water_balance_enabled && a.ultima_decisione_bilancio ? `<div class="g-rain">⚖️ Bilancio idrico: ${esc(a.ultima_decisione_bilancio.reason || "")}</div>` : ""}
+        ${a.anomalia_portata && a.anomalia_portata.attiva ? `<div class="g-rain">⚠️ Anomalia portata: ${esc((a.anomalia_portata.motivi || []).join("; "))}</div>` : ""}
       </div>
       <div class="g-body">
         ${zone}

@@ -12,7 +12,24 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_BALANCE_CAPACITY_MM,
+    CONF_BALANCE_ET_FACTOR,
+    CONF_BALANCE_FORECAST_WEIGHT_PCT,
+    CONF_BALANCE_LOOKBACK_DAYS,
+    CONF_BALANCE_THRESHOLD_MM,
     CONF_BATTERY_ENTITY,
+    CONF_FLOW_ANOMALY_ENABLED,
+    CONF_FLOW_ANOMALY_NOTIFY,
+    CONF_FLOW_DEVIATION_PCT,
+    CONF_FLOW_GRACE_SECONDS,
+    CONF_FLOW_IDLE_MINUTES,
+    CONF_FLOW_IDLE_THRESHOLD_LPM,
+    CONF_FLOW_MAX_CONTINUOUS_MINUTES,
+    CONF_FLOW_SENSOR_ENTITY,
+    CONF_FLOW_SENSOR_TYPE,
+    CONF_PAST_RAIN_ENTITY,
+    CONF_TEMPERATURE_ENTITY,
+    CONF_WATER_BALANCE_ENABLED,
     CONF_MASTER,
     CONF_MAX_MINUTES,
     CONF_NOTIFY_SERVICE,
@@ -29,6 +46,17 @@ from .const import (
     CONF_SOIL_THRESHOLD_PCT,
     CONF_WEATHER_ENTITY,
     CONF_ZONES,
+    DEFAULT_BALANCE_CAPACITY_MM,
+    DEFAULT_BALANCE_ET_FACTOR,
+    DEFAULT_BALANCE_FORECAST_WEIGHT_PCT,
+    DEFAULT_BALANCE_LOOKBACK_DAYS,
+    DEFAULT_BALANCE_THRESHOLD_MM,
+    DEFAULT_FLOW_DEVIATION_PCT,
+    DEFAULT_FLOW_GRACE_SECONDS,
+    DEFAULT_FLOW_IDLE_MINUTES,
+    DEFAULT_FLOW_IDLE_THRESHOLD_LPM,
+    DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES,
+    DEFAULT_FLOW_SENSOR_TYPE,
     DEFAULT_MAX_MINUTES,
     DEFAULT_PAUSE_TIMEOUT_MINUTES,
     DEFAULT_PRE_START_WARNING_MINUTES,
@@ -39,6 +67,8 @@ from .const import (
     DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
     FLOW_LPM,
+    FLOW_SENSOR_FLOW,
+    FLOW_SENSOR_TOTAL,
     MODE_PARALLEL,
     MODE_SEQUENTIAL,
     RAIN_ACTION_POSTPONE,
@@ -86,6 +116,19 @@ def _zone_from_input(zone_id: str, user_input: dict) -> dict:
     return zone
 
 
+def _number_field(cfg, key, default, minimum, maximum, step, unit=None):
+    config = selector.NumberSelectorConfig(
+        min=minimum, max=maximum, step=step,
+        mode=selector.NumberSelectorMode.BOX,
+    )
+    if unit:
+        config["unit_of_measurement"] = unit
+    return (
+        vol.Optional(key, default=cfg.get(key) if cfg.get(key) is not None else default),
+        selector.NumberSelector(config),
+    )
+
+
 class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -114,6 +157,29 @@ class GiardinoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_PRE_START_WARNING_MINUTES: DEFAULT_PRE_START_WARNING_MINUTES,
                     CONF_PAUSE_TIMEOUT_MINUTES: DEFAULT_PAUSE_TIMEOUT_MINUTES,
                     CONF_SEASON_RESET_MONTH: DEFAULT_SEASON_RESET_MONTH,
+                    CONF_WATER_BALANCE_ENABLED: False,
+                    CONF_PAST_RAIN_ENTITY: "",
+                    CONF_TEMPERATURE_ENTITY: "",
+                    CONF_BALANCE_THRESHOLD_MM: DEFAULT_BALANCE_THRESHOLD_MM,
+                    CONF_BALANCE_CAPACITY_MM: DEFAULT_BALANCE_CAPACITY_MM,
+                    CONF_BALANCE_FORECAST_WEIGHT_PCT: (
+                        DEFAULT_BALANCE_FORECAST_WEIGHT_PCT
+                    ),
+                    CONF_BALANCE_ET_FACTOR: DEFAULT_BALANCE_ET_FACTOR,
+                    CONF_BALANCE_LOOKBACK_DAYS: DEFAULT_BALANCE_LOOKBACK_DAYS,
+                    CONF_FLOW_SENSOR_ENTITY: "",
+                    CONF_FLOW_SENSOR_TYPE: DEFAULT_FLOW_SENSOR_TYPE,
+                    CONF_FLOW_ANOMALY_ENABLED: False,
+                    CONF_FLOW_ANOMALY_NOTIFY: True,
+                    CONF_FLOW_IDLE_THRESHOLD_LPM: (
+                        DEFAULT_FLOW_IDLE_THRESHOLD_LPM
+                    ),
+                    CONF_FLOW_IDLE_MINUTES: DEFAULT_FLOW_IDLE_MINUTES,
+                    CONF_FLOW_DEVIATION_PCT: DEFAULT_FLOW_DEVIATION_PCT,
+                    CONF_FLOW_GRACE_SECONDS: DEFAULT_FLOW_GRACE_SECONDS,
+                    CONF_FLOW_MAX_CONTINUOUS_MINUTES: (
+                        DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES
+                    ),
                 },
             )
         schema = vol.Schema(
@@ -379,6 +445,50 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
             self.cfg[CONF_SEASON_RESET_MONTH] = (
                 int(month) if month is not None else DEFAULT_SEASON_RESET_MONTH
             )
+            self.cfg[CONF_WATER_BALANCE_ENABLED] = bool(
+                user_input.get(CONF_WATER_BALANCE_ENABLED)
+            )
+            self.cfg[CONF_PAST_RAIN_ENTITY] = (
+                user_input.get(CONF_PAST_RAIN_ENTITY) or ""
+            )
+            self.cfg[CONF_TEMPERATURE_ENTITY] = (
+                user_input.get(CONF_TEMPERATURE_ENTITY) or ""
+            )
+            for key, default in (
+                (CONF_BALANCE_THRESHOLD_MM, DEFAULT_BALANCE_THRESHOLD_MM),
+                (CONF_BALANCE_CAPACITY_MM, DEFAULT_BALANCE_CAPACITY_MM),
+                (
+                    CONF_BALANCE_FORECAST_WEIGHT_PCT,
+                    DEFAULT_BALANCE_FORECAST_WEIGHT_PCT,
+                ),
+                (CONF_BALANCE_ET_FACTOR, DEFAULT_BALANCE_ET_FACTOR),
+                (CONF_BALANCE_LOOKBACK_DAYS, DEFAULT_BALANCE_LOOKBACK_DAYS),
+                (
+                    CONF_FLOW_IDLE_THRESHOLD_LPM,
+                    DEFAULT_FLOW_IDLE_THRESHOLD_LPM,
+                ),
+                (CONF_FLOW_IDLE_MINUTES, DEFAULT_FLOW_IDLE_MINUTES),
+                (CONF_FLOW_DEVIATION_PCT, DEFAULT_FLOW_DEVIATION_PCT),
+                (CONF_FLOW_GRACE_SECONDS, DEFAULT_FLOW_GRACE_SECONDS),
+                (
+                    CONF_FLOW_MAX_CONTINUOUS_MINUTES,
+                    DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES,
+                ),
+            ):
+                value = user_input.get(key)
+                self.cfg[key] = float(value) if value is not None else default
+            self.cfg[CONF_FLOW_SENSOR_ENTITY] = (
+                user_input.get(CONF_FLOW_SENSOR_ENTITY) or ""
+            )
+            self.cfg[CONF_FLOW_SENSOR_TYPE] = (
+                user_input.get(CONF_FLOW_SENSOR_TYPE) or DEFAULT_FLOW_SENSOR_TYPE
+            )
+            self.cfg[CONF_FLOW_ANOMALY_ENABLED] = bool(
+                user_input.get(CONF_FLOW_ANOMALY_ENABLED)
+            )
+            self.cfg[CONF_FLOW_ANOMALY_NOTIFY] = bool(
+                user_input.get(CONF_FLOW_ANOMALY_NOTIFY)
+            )
             return self._save()
         schema = vol.Schema(
             {
@@ -499,6 +609,68 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Optional(
+                    CONF_WATER_BALANCE_ENABLED,
+                    default=bool(self.cfg.get(CONF_WATER_BALANCE_ENABLED)),
+                ): selector.BooleanSelector(),
+                vol.Optional(CONF_PAST_RAIN_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(CONF_TEMPERATURE_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                **dict([
+                    _number_field(self.cfg, CONF_BALANCE_THRESHOLD_MM,
+                                  DEFAULT_BALANCE_THRESHOLD_MM, 0, 100, 0.5, "mm"),
+                    _number_field(self.cfg, CONF_BALANCE_CAPACITY_MM,
+                                  DEFAULT_BALANCE_CAPACITY_MM, 0, 200, 1, "mm"),
+                    _number_field(self.cfg, CONF_BALANCE_FORECAST_WEIGHT_PCT,
+                                  DEFAULT_BALANCE_FORECAST_WEIGHT_PCT, 0, 100, 5, "%"),
+                    _number_field(self.cfg, CONF_BALANCE_ET_FACTOR,
+                                  DEFAULT_BALANCE_ET_FACTOR, 0, 3, 0.1),
+                    _number_field(self.cfg, CONF_BALANCE_LOOKBACK_DAYS,
+                                  DEFAULT_BALANCE_LOOKBACK_DAYS, 0, 14, 0.5, "d"),
+                    _number_field(self.cfg, CONF_FLOW_IDLE_THRESHOLD_LPM,
+                                  DEFAULT_FLOW_IDLE_THRESHOLD_LPM, 0, 500, 0.1, "L/min"),
+                    _number_field(self.cfg, CONF_FLOW_IDLE_MINUTES,
+                                  DEFAULT_FLOW_IDLE_MINUTES, 0, 1440, 1, "min"),
+                    _number_field(self.cfg, CONF_FLOW_DEVIATION_PCT,
+                                  DEFAULT_FLOW_DEVIATION_PCT, 0, 500, 5, "%"),
+                    _number_field(self.cfg, CONF_FLOW_GRACE_SECONDS,
+                                  DEFAULT_FLOW_GRACE_SECONDS, 0, 3600, 10, "s"),
+                    _number_field(self.cfg, CONF_FLOW_MAX_CONTINUOUS_MINUTES,
+                                  DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES, 0, 1440, 5, "min"),
+                ]),
+                vol.Optional(CONF_FLOW_SENSOR_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Optional(
+                    CONF_FLOW_SENSOR_TYPE,
+                    default=self.cfg.get(CONF_FLOW_SENSOR_TYPE)
+                    or DEFAULT_FLOW_SENSOR_TYPE,
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(
+                                value=FLOW_SENSOR_FLOW,
+                                label="Portata istantanea (L/min)",
+                            ),
+                            selector.SelectOptionDict(
+                                value=FLOW_SENSOR_TOTAL,
+                                label="Consumo cumulativo (L)",
+                            ),
+                        ],
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Optional(
+                    CONF_FLOW_ANOMALY_ENABLED,
+                    default=bool(self.cfg.get(CONF_FLOW_ANOMALY_ENABLED)),
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_FLOW_ANOMALY_NOTIFY,
+                    default=self.cfg.get(CONF_FLOW_ANOMALY_NOTIFY) is not False,
+                ): selector.BooleanSelector(),
             }
         )
         # Precompila entità se presenti (suggested value, svuotabili).
@@ -506,7 +678,8 @@ class GiardinoOptionsFlow(config_entries.OptionsFlow):
             key: self.cfg[key]
             for key in (
                 CONF_BATTERY_ENTITY, CONF_WEATHER_ENTITY,
-                CONF_SOIL_MOISTURE_ENTITY,
+                CONF_SOIL_MOISTURE_ENTITY, CONF_PAST_RAIN_ENTITY,
+                CONF_TEMPERATURE_ENTITY, CONF_FLOW_SENSOR_ENTITY,
             )
             if self.cfg.get(key)
         }

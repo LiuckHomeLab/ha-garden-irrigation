@@ -15,7 +15,24 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_BALANCE_CAPACITY_MM,
+    CONF_BALANCE_ET_FACTOR,
+    CONF_BALANCE_FORECAST_WEIGHT_PCT,
+    CONF_BALANCE_LOOKBACK_DAYS,
+    CONF_BALANCE_THRESHOLD_MM,
     CONF_BATTERY_ENTITY,
+    CONF_FLOW_ANOMALY_ENABLED,
+    CONF_FLOW_ANOMALY_NOTIFY,
+    CONF_FLOW_DEVIATION_PCT,
+    CONF_FLOW_GRACE_SECONDS,
+    CONF_FLOW_IDLE_MINUTES,
+    CONF_FLOW_IDLE_THRESHOLD_LPM,
+    CONF_FLOW_MAX_CONTINUOUS_MINUTES,
+    CONF_FLOW_SENSOR_ENTITY,
+    CONF_FLOW_SENSOR_TYPE,
+    CONF_PAST_RAIN_ENTITY,
+    CONF_TEMPERATURE_ENTITY,
+    CONF_WATER_BALANCE_ENABLED,
     CONF_MASTER,
     CONF_MAX_MINUTES,
     CONF_NOTIFY_SERVICE,
@@ -32,6 +49,17 @@ from .const import (
     CONF_SOIL_THRESHOLD_PCT,
     CONF_WEATHER_ENTITY,
     CONF_ZONES,
+    DEFAULT_BALANCE_CAPACITY_MM,
+    DEFAULT_BALANCE_ET_FACTOR,
+    DEFAULT_BALANCE_FORECAST_WEIGHT_PCT,
+    DEFAULT_BALANCE_LOOKBACK_DAYS,
+    DEFAULT_BALANCE_THRESHOLD_MM,
+    DEFAULT_FLOW_DEVIATION_PCT,
+    DEFAULT_FLOW_GRACE_SECONDS,
+    DEFAULT_FLOW_IDLE_MINUTES,
+    DEFAULT_FLOW_IDLE_THRESHOLD_LPM,
+    DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES,
+    DEFAULT_FLOW_SENSOR_TYPE,
     DEFAULT_MAX_MINUTES,
     DEFAULT_PAUSE_TIMEOUT_MINUTES,
     DEFAULT_PRE_START_WARNING_MINUTES,
@@ -41,7 +69,10 @@ from .const import (
     DEFAULT_SEASON_RESET_MONTH,
     DEFAULT_SOIL_THRESHOLD_PCT,
     DOMAIN,
+    FLOW_SENSOR_FLOW,
+    FLOW_SENSOR_TOTAL,
     EVENT_FINISHED,
+    EVENT_FLOW_ANOMALY,
     EVENT_INTERRUPTED,
     EVENT_SKIPPED,
     EVENT_STARTED,
@@ -56,6 +87,15 @@ from .const import (
 )
 from .logic import (
     build_queue,
+    convert_flow_to_lpm,
+    convert_precipitation_to_mm,
+    convert_temperature_to_c,
+    convert_volume_to_litres,
+    cumulative_flow_lpm,
+    evaluate_flow_anomalies,
+    evaluate_water_balance,
+    flow_deviation,
+    forecast_temperature_c,
     due_schedules,
     empty_season,
     estimate_litres,
@@ -101,6 +141,17 @@ class GiardinoEngine:
         self._pending_schedule: dict | None = None
         self._fired: set[str] = set()
         self.last_skip: dict[str, Any] | None = None
+        self.last_decision: dict[str, Any] | None = None
+        self.last_anomaly: dict[str, Any] | None = None
+        self._last_balance_eval = 0.0
+        # Monitoraggio portata: valori correnti e inizio condizioni.
+        self.flow_lpm: float | None = None
+        self.flow_expected_lpm: float | None = None
+        self.anomalies: list[dict[str, Any]] = []
+        self._flow_since: float | None = None
+        self._outside_flow_since: float | None = None
+        self._deviation_since: float | None = None
+        self._flow_samples: list[tuple[float, float]] = []
         self.season: dict[str, Any] = empty_season()
         self._unsub = None
         self._unsub_action = None
@@ -141,6 +192,67 @@ class GiardinoEngine:
                 else RAIN_ACTION_SKIP
             ),
             CONF_RAIN_POSTPONE_HOURS: num(CONF_RAIN_POSTPONE_HOURS, DEFAULT_RAIN_POSTPONE_HOURS),
+            CONF_WATER_BALANCE_ENABLED: bool(cfg.get(CONF_WATER_BALANCE_ENABLED)),
+            CONF_PAST_RAIN_ENTITY: cfg.get(CONF_PAST_RAIN_ENTITY) or "",
+            CONF_TEMPERATURE_ENTITY: cfg.get(CONF_TEMPERATURE_ENTITY) or "",
+            CONF_BALANCE_THRESHOLD_MM: num(
+                CONF_BALANCE_THRESHOLD_MM, DEFAULT_BALANCE_THRESHOLD_MM
+            ),
+            CONF_BALANCE_CAPACITY_MM: num(
+                CONF_BALANCE_CAPACITY_MM, DEFAULT_BALANCE_CAPACITY_MM
+            ),
+            CONF_BALANCE_FORECAST_WEIGHT_PCT: num(
+                CONF_BALANCE_FORECAST_WEIGHT_PCT,
+                DEFAULT_BALANCE_FORECAST_WEIGHT_PCT,
+            ),
+            CONF_BALANCE_ET_FACTOR: num(
+                CONF_BALANCE_ET_FACTOR, DEFAULT_BALANCE_ET_FACTOR
+            ),
+            CONF_BALANCE_LOOKBACK_DAYS: num(
+                CONF_BALANCE_LOOKBACK_DAYS, DEFAULT_BALANCE_LOOKBACK_DAYS
+            ),
+        }
+
+    @property
+    def flow_settings(self) -> dict[str, Any]:
+        """Impostazioni anomalia portata con default (spenta se assente)."""
+        cfg = self.cfg
+
+        def num(key, default):
+            value = cfg.get(key)
+            try:
+                return float(value) if value not in (None, "") else float(default)
+            except (TypeError, ValueError):
+                return float(default)
+
+        sensor_type = cfg.get(CONF_FLOW_SENSOR_TYPE)
+        return {
+            CONF_FLOW_SENSOR_ENTITY: cfg.get(CONF_FLOW_SENSOR_ENTITY) or "",
+            CONF_FLOW_SENSOR_TYPE: (
+                sensor_type
+                if sensor_type in (FLOW_SENSOR_FLOW, FLOW_SENSOR_TOTAL)
+                else DEFAULT_FLOW_SENSOR_TYPE
+            ),
+            CONF_FLOW_ANOMALY_ENABLED: bool(cfg.get(CONF_FLOW_ANOMALY_ENABLED)),
+            # Notifica opzionale: spenta solo se disattivata esplicitamente;
+            # senza notify_service configurato non parte comunque nulla.
+            CONF_FLOW_ANOMALY_NOTIFY: cfg.get(CONF_FLOW_ANOMALY_NOTIFY) is not False,
+            CONF_FLOW_IDLE_THRESHOLD_LPM: num(
+                CONF_FLOW_IDLE_THRESHOLD_LPM, DEFAULT_FLOW_IDLE_THRESHOLD_LPM
+            ),
+            CONF_FLOW_IDLE_MINUTES: num(
+                CONF_FLOW_IDLE_MINUTES, DEFAULT_FLOW_IDLE_MINUTES
+            ),
+            CONF_FLOW_DEVIATION_PCT: num(
+                CONF_FLOW_DEVIATION_PCT, DEFAULT_FLOW_DEVIATION_PCT
+            ),
+            CONF_FLOW_GRACE_SECONDS: num(
+                CONF_FLOW_GRACE_SECONDS, DEFAULT_FLOW_GRACE_SECONDS
+            ),
+            CONF_FLOW_MAX_CONTINUOUS_MINUTES: num(
+                CONF_FLOW_MAX_CONTINUOUS_MINUTES,
+                DEFAULT_FLOW_MAX_CONTINUOUS_MINUTES,
+            ),
         }
 
     @property
@@ -216,6 +328,8 @@ class GiardinoEngine:
         self.master = bool(stored.get("master", self.master))
         self._fired = set(stored.get("fired") or [])
         self.last_skip = stored.get("last_skip") or None
+        self.last_decision = stored.get("last_decision") or None
+        self.last_anomaly = stored.get("last_anomaly") or None
         self.season = normalize_season(
             stored.get("season"), started=dt_util.now().isoformat()
         )
@@ -301,6 +415,8 @@ class GiardinoEngine:
                 "master": self.master,
                 "fired": sorted(self._fired)[-50:],
                 "last_skip": self.last_skip,
+                "last_decision": self.last_decision,
+                "last_anomaly": self.last_anomaly,
                 "season": self.season,
                 "postponed_until": (
                     self.postponed_until.isoformat() if self.postponed_until else None
@@ -437,11 +553,13 @@ class GiardinoEngine:
         await self._save()
         self._emit()
 
-    async def _async_forecast_mm(self, weather_entity: str, hours: float) -> float | None:
-        """Precipitazioni previste via weather.get_forecasts.
+    async def _async_forecast_data(
+        self, weather_entity: str, hours: float
+    ) -> tuple[float | None, float | None]:
+        """(precipitazioni mm, temperatura media °C) previste.
 
         Qualsiasi errore (servizio assente, entità senza previsioni)
-        ritorna None: previsione ignota, non blocca l'irrigazione.
+        ritorna (None, None): previsione ignota, non blocca nulla.
         """
         for forecast_type in ("hourly", "daily"):
             try:
@@ -458,22 +576,49 @@ class GiardinoEngine:
                 continue
             forecast = ((response or {}).get(weather_entity) or {}).get("forecast")
             mm = forecast_precipitation_mm(forecast, dt_util.now(), hours)
-            if mm is not None:
-                return mm
-        return None
+            temp = forecast_temperature_c(forecast, dt_util.now(), hours)
+            if mm is not None or temp is not None:
+                return mm, temp
+        return None, None
+
+    def _numeric_state(self, entity_id: str) -> tuple[float, str | None] | None:
+        """(valore, unità) di un sensore, o None se assente/non numerico."""
+        if not entity_id:
+            return None
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        try:
+            value = float(state.state)
+        except (TypeError, ValueError):
+            return None
+        return value, state.attributes.get("unit_of_measurement")
 
     async def _async_evaluate_wet(self) -> tuple[bool, str | None]:
+        """Decisione salto/posticipo per un avvio programmato.
+
+        Con il bilancio idrico attivo decide il modello (pioggia passata
+        e prevista, ET stimata, umidità); altrimenti la regola storica
+        pioggia/terreno, invariata. L'avvio manuale non passa da qui.
+        """
         settings = self.rain_settings
-        if not settings[CONF_RAIN_SKIP_ENABLED]:
+        balance_enabled = settings[CONF_WATER_BALANCE_ENABLED]
+        if not settings[CONF_RAIN_SKIP_ENABLED] and not balance_enabled:
             return False, None
         weather_state = None
         forecast_mm = None
+        forecast_temp = None
+        weather_temp = None
         weather_entity = settings[CONF_WEATHER_ENTITY]
         if weather_entity:
             state = self.hass.states.get(weather_entity)
             if state and state.state not in ("unknown", "unavailable"):
                 weather_state = state.state
-                forecast_mm = await self._async_forecast_mm(
+                weather_temp = convert_temperature_to_c(
+                    state.attributes.get("temperature"),
+                    state.attributes.get("temperature_unit"),
+                )
+                forecast_mm, forecast_temp = await self._async_forecast_data(
                     weather_entity, settings[CONF_RAIN_FORECAST_HOURS]
                 )
             else:
@@ -481,16 +626,27 @@ class GiardinoEngine:
                     "Giardino: entità meteo %s non disponibile, salto pioggia "
                     "valutato solo sul terreno", weather_entity,
                 )
-        soil_pct = None
-        soil_entity = settings[CONF_SOIL_MOISTURE_ENTITY]
-        if soil_entity:
-            state = self.hass.states.get(soil_entity)
-            if state and state.state not in ("unknown", "unavailable"):
-                try:
-                    soil_pct = float(state.state)
-                except (TypeError, ValueError):
-                    soil_pct = None
-        return evaluate_wet(settings, weather_state, forecast_mm, soil_pct)
+        soil_reading = self._numeric_state(settings[CONF_SOIL_MOISTURE_ENTITY])
+        soil_pct = soil_reading[0] if soil_reading else None
+        if not balance_enabled:
+            return evaluate_wet(settings, weather_state, forecast_mm, soil_pct)
+        past_reading = self._numeric_state(settings[CONF_PAST_RAIN_ENTITY])
+        past_rain_mm = (
+            convert_precipitation_to_mm(*past_reading) if past_reading else None
+        )
+        temp_reading = self._numeric_state(settings[CONF_TEMPERATURE_ENTITY])
+        temp_c = (
+            convert_temperature_to_c(*temp_reading) if temp_reading
+            else weather_temp if weather_temp is not None else forecast_temp
+        )
+        decision = evaluate_water_balance(
+            settings, weather_state, past_rain_mm, forecast_mm, soil_pct, temp_c
+        )
+        decision["when"] = dt_util.now().isoformat()
+        decision["azione"] = settings[CONF_RAIN_ACTION]
+        self.last_decision = decision
+        self._last_balance_eval = time_mod.monotonic()
+        return bool(decision["skip"]), decision["reason"] if decision["skip"] else None
 
     @callback
     def _notification_action(self, event) -> None:
@@ -779,6 +935,119 @@ class GiardinoEngine:
         await self._save()
         self._emit()
 
+    # -- anomalia portata ----------------------------------------------
+    def _expected_flow_lpm(self) -> float | None:
+        """Portata attesa = somma zone attive; ignota se una non la dichiara."""
+        active = self.zone_attive()
+        if not active:
+            return None
+        total = 0.0
+        for item in active:
+            flow = item.get("flow_lpm")
+            if flow is None:
+                return None
+            total += float(flow)
+        return round(total, 3)
+
+    def _read_flow_lpm(self, settings: dict) -> float | None:
+        reading = self._numeric_state(settings[CONF_FLOW_SENSOR_ENTITY])
+        if reading is None:
+            self._flow_samples = []
+            return None
+        value, unit = reading
+        if settings[CONF_FLOW_SENSOR_TYPE] == FLOW_SENSOR_TOTAL:
+            litres = convert_volume_to_litres(value, unit)
+            if litres is None:
+                return None
+            now_mono = time_mod.monotonic()
+            if self._flow_samples and litres < self._flow_samples[-1][1]:
+                self._flow_samples = []  # contatore ripartito
+            self._flow_samples.append((now_mono, litres))
+            self._flow_samples = [
+                sample for sample in self._flow_samples
+                if now_mono - sample[0] <= 180
+            ]
+            return cumulative_flow_lpm(self._flow_samples)
+        return convert_flow_to_lpm(value, unit)
+
+    async def _async_check_flow(self) -> None:
+        """Rileva anomalie di portata: segnala, non chiude mai le valvole."""
+        settings = self.flow_settings
+        if not settings[CONF_FLOW_SENSOR_ENTITY]:
+            return
+        previous_flow = self.flow_lpm
+        previous_types = {a["type"] for a in self.anomalies}
+        flow = self._read_flow_lpm(settings)
+        self.flow_lpm = flow
+        self.flow_expected_lpm = self._expected_flow_lpm()
+        irrigating = bool(self.zone_attive())
+        mono = time_mod.monotonic()
+        idle_threshold = settings[CONF_FLOW_IDLE_THRESHOLD_LPM]
+        flowing = flow is not None and flow > idle_threshold
+        self._flow_since = (
+            self._flow_since if flowing and self._flow_since is not None
+            else mono if flowing else None
+        )
+        outside = flowing and not irrigating
+        self._outside_flow_since = (
+            self._outside_flow_since
+            if outside and self._outside_flow_since is not None
+            else mono if outside else None
+        )
+        deviating = bool(
+            irrigating
+            and flow_deviation(
+                flow, self.flow_expected_lpm, settings[CONF_FLOW_DEVIATION_PCT]
+            )
+        )
+        self._deviation_since = (
+            self._deviation_since
+            if deviating and self._deviation_since is not None
+            else mono if deviating else None
+        )
+
+        def minutes_since(since: float | None) -> float:
+            return round((mono - since) / 60, 2) if since is not None else 0.0
+
+        max_continuous = settings[CONF_FLOW_MAX_CONTINUOUS_MINUTES]
+        if max_continuous <= 0:
+            max_continuous = float(
+                self.cfg.get(CONF_MAX_MINUTES) or DEFAULT_MAX_MINUTES
+            )
+        self.anomalies = evaluate_flow_anomalies(
+            settings, flow, self.flow_expected_lpm,
+            irrigating=irrigating,
+            outside_cycle_minutes=minutes_since(self._outside_flow_since),
+            deviation_minutes=minutes_since(self._deviation_since),
+            continuous_minutes=minutes_since(self._flow_since),
+            max_continuous_minutes=max_continuous,
+        )
+        new = [a for a in self.anomalies if a["type"] not in previous_types]
+        for anomaly in new:
+            self.last_anomaly = {
+                **anomaly, "when": dt_util.now().isoformat(),
+            }
+            _LOGGER.warning("Giardino: anomalia portata: %s", anomaly["reason"])
+            self.hass.bus.async_fire(EVENT_FLOW_ANOMALY, dict(self.last_anomaly))
+            if settings[CONF_FLOW_ANOMALY_NOTIFY]:
+                await self._notify(
+                    "⚠️ Anomalia portata irrigazione",
+                    anomaly["reason"]
+                    + ". Nessuna chiusura automatica: verifica l'impianto.",
+                )
+        if new:
+            await self._save()
+        if (
+            new
+            or {a["type"] for a in self.anomalies} != previous_types
+            or (flow is None) != (previous_flow is None)
+            or (
+                flow is not None and previous_flow is not None
+                and abs(flow - previous_flow) >= 0.05
+            )
+        ):
+            self._emit()
+
     # -- tick ----------------------------------------------------------
     @callback
     def _tick(self, now: dt.datetime) -> None:
@@ -788,6 +1057,7 @@ class GiardinoEngine:
         mono = time_mod.monotonic()
         elapsed = mono - self._last_tick
         self._last_tick = mono
+        await self._async_check_flow()
 
         if self.cycle and not self.cycle.get("paused"):
             # Chiusura manuale o valvola offline: pausa invece di contare
@@ -891,6 +1161,15 @@ class GiardinoEngine:
             return
 
         await self._maybe_auto_reset_season()
+        # Decisione bilancio aggiornata anche fuori dagli avvii (sensore/
+        # card), al massimo ogni 30 minuti e solo a ciclo fermo.
+        if (
+            self.rain_settings[CONF_WATER_BALANCE_ENABLED]
+            and mono - self._last_balance_eval >= 1800
+        ):
+            await self._async_evaluate_wet()
+            await self._save()
+            self._emit()
         if not self.master or self.postponed_until or self.pending_until:
             return
         for schedule in due_schedules(self.schedules, now, self._fired):
@@ -967,6 +1246,16 @@ class GiardinoEngine:
             **self.rain_settings,
             "salto_pioggia_attivo": self.rain_settings[CONF_RAIN_SKIP_ENABLED],
             "ultimo_salto": self.last_skip,
+            "ultima_decisione_bilancio": self.last_decision,
+            **self.flow_settings,
+            "anomalia_portata": {
+                "attiva": bool(self.anomalies),
+                "tipi": [a["type"] for a in self.anomalies],
+                "motivi": [a["reason"] for a in self.anomalies],
+                "portata_misurata_l_min": self.flow_lpm,
+                "portata_attesa_l_min": self.flow_expected_lpm,
+                "ultima": self.last_anomaly,
+            },
             "season_reset_month": self.season_reset_month,
             "stagione": self._season_info(),
             "ultimo_ciclo": self.season.get("last_cycle"),

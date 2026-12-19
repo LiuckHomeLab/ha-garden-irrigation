@@ -426,3 +426,360 @@ def season_reset_due(season: dict, today: dt.date, reset_month: int) -> bool:
     except ValueError:
         return False
     return started < boundary
+
+
+# -- bilancio idrico ---------------------------------------------------
+# Modello semplice e spiegabile, non una misura del terreno:
+#   bilancio_mm = min(capacità, pioggia passata + peso% x prevista)
+#                 - ET stimata (mm/giorno da temperatura x giorni)
+# Salta/posticipa (solo avvii programmati) se bilancio >= soglia, oppure
+# se piove o il sensore umidità è sopra la sua soglia. Dati mancanti:
+# il termine si omette e si dichiara in "dati_mancanti"; senza pioggia
+# passata né prevista il bilancio è ignoto e NON blocca l'irrigazione.
+
+def _opt_float(value) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def estimate_et_mm_day(temp_c: float | None, factor: float = 1.0) -> float | None:
+    """Evapotraspirazione stimata mm/giorno dalla sola temperatura.
+
+    Approssimazione lineare tarata su valori estivi tipici
+    (20 °C -> 2.2, 25 °C -> 3, 30 °C -> 3.8, 35 °C -> 4.5 mm/giorno),
+    limitata a 0-7 e scalata dal coefficiente configurabile.
+    Temperatura ignota -> None: nessuna ET inventata.
+    """
+    temp = _opt_float(temp_c)
+    if temp is None:
+        return None
+    try:
+        coeff = float(factor)
+    except (TypeError, ValueError):
+        coeff = 1.0
+    return round(max(0.0, min(7.0, 0.15 * (temp - 5.0))) * max(0.0, coeff), 2)
+
+
+def forecast_temperature_c(
+    forecast: list[dict] | None, now: dt.datetime, window_hours: float
+) -> float | None:
+    """Temperatura media prevista nella finestra, o None se ignota.
+
+    Stesse regole di finestra di forecast_precipitation_mm; accetta
+    `temperature` (oraria o massima giornaliera) e `templow` come ripiego
+    solo se `temperature` manca.
+    """
+    if not forecast:
+        return None
+    end = now + dt.timedelta(hours=float(window_hours))
+    values: list[float] = []
+    for entry in forecast:
+        if not isinstance(entry, dict):
+            continue
+        temp = _opt_float(entry.get("temperature"))
+        if temp is None:
+            temp = _opt_float(entry.get("templow"))
+        if temp is None:
+            continue
+        when_raw = entry.get("datetime")
+        if when_raw:
+            try:
+                when = dt.datetime.fromisoformat(
+                    str(when_raw).replace("Z", "+00:00")
+                )
+            except ValueError:
+                continue
+            if when.tzinfo is None and now.tzinfo is not None:
+                when = when.replace(tzinfo=now.tzinfo)
+            if when < now - dt.timedelta(hours=1) or when >= end:
+                continue
+        values.append(temp)
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def evaluate_water_balance(
+    settings: dict,
+    weather_state: str | None = None,
+    past_rain_mm: float | None = None,
+    forecast_mm: float | None = None,
+    soil_pct: float | None = None,
+    temp_c: float | None = None,
+) -> dict:
+    """Decisione bilancio idrico: dict spiegabile, mai bloccante a vuoto.
+
+    settings: chiavi water_balance_*/balance_*/soil_* (vedi const.py).
+    Ritorna {enabled, skip, reason, balance_mm, threshold_mm,
+    past_rain_mm, forecast_mm, forecast_weight_pct, et_mm,
+    et_mm_day, temp_c, soil_pct, dati_mancanti}. `skip` vale solo per
+    gli avvii programmati: l'avvio manuale non passa da qui.
+    """
+    def num(key, default):
+        value = _opt_float(settings.get(key))
+        return float(default) if value is None else value
+
+    threshold = num("balance_threshold_mm", 4.0)
+    capacity = max(0.0, num("balance_capacity_mm", 15.0))
+    weight_pct = max(0.0, min(100.0, num("balance_forecast_weight_pct", 80.0)))
+    et_factor = num("balance_et_factor", 1.0)
+    lookback_days = max(0.0, num("balance_lookback_days", 2.0))
+    soil_threshold = num("soil_threshold_pct", 60.0)
+    past = _opt_float(past_rain_mm)
+    forecast = _opt_float(forecast_mm)
+    soil = _opt_float(soil_pct)
+    temp = _opt_float(temp_c)
+    et_day = estimate_et_mm_day(temp, et_factor)
+    et_mm = round(et_day * lookback_days, 2) if et_day is not None else None
+
+    missing: list[str] = []
+    if past is None:
+        missing.append("pioggia passata")
+    if forecast is None:
+        missing.append("pioggia prevista")
+    if et_mm is None:
+        missing.append("temperatura/ET")
+    if soil is None:
+        missing.append("umidità terreno")
+
+    balance = None
+    detail = ""
+    if past is not None or forecast is not None:
+        available = min(
+            capacity,
+            max(0.0, past or 0.0) + (weight_pct / 100.0) * max(0.0, forecast or 0.0),
+        )
+        balance = round(available - (et_mm or 0.0), 2)
+        parts = []
+        if past is not None:
+            parts.append(f"pioggia passata {_fmt_num(past)} mm")
+        if forecast is not None:
+            parts.append(
+                f"prevista {_fmt_num(forecast)} mm x {_fmt_num(weight_pct)}%"
+            )
+        if et_mm is not None:
+            parts.append(
+                f"ET stimata {_fmt_num(et_mm)} mm/"
+                f"{_fmt_num(lookback_days)} giorni a {_fmt_num(temp)} °C"
+            )
+        detail = (
+            f"bilancio idrico {_fmt_num(balance)} mm "
+            f"(soglia {_fmt_num(threshold)} mm: " + " + ".join(parts) + ")"
+            if parts else f"bilancio idrico {_fmt_num(balance)} mm"
+        )
+
+    decision: dict = {
+        "enabled": bool(settings.get("water_balance_enabled")),
+        "skip": False,
+        "reason": None,
+        "balance_mm": balance,
+        "threshold_mm": threshold,
+        "capacity_mm": capacity,
+        "past_rain_mm": past,
+        "forecast_mm": forecast,
+        "forecast_weight_pct": weight_pct,
+        "et_mm": et_mm,
+        "et_mm_day": et_day,
+        "lookback_days": lookback_days,
+        "temp_c": temp,
+        "soil_pct": soil,
+        "soil_threshold_pct": soil_threshold,
+        "dati_mancanti": missing,
+    }
+    if not decision["enabled"]:
+        decision["reason"] = "bilancio idrico disattivato"
+        return decision
+    if weather_state and str(weather_state).lower() in RAINING_CONDITIONS:
+        decision["skip"] = True
+        decision["reason"] = "pioggia in corso" + (f"; {detail}" if detail else "")
+        return decision
+    if soil is not None and soil >= soil_threshold:
+        decision["skip"] = True
+        decision["reason"] = (
+            f"terreno al {_fmt_num(soil)}% (soglia {_fmt_num(soil_threshold)}%)"
+            + (f"; {detail}" if detail else "")
+        )
+        return decision
+    if balance is None:
+        decision["reason"] = (
+            "bilancio idrico ignoto (pioggia passata e prevista mancanti): "
+            "irrigazione non bloccata"
+        )
+        return decision
+    decision["skip"] = balance >= threshold
+    decision["reason"] = detail + (
+        ": terreno abbastanza bagnato" if decision["skip"]
+        else ": sotto soglia, irriga"
+    )
+    return decision
+
+
+# -- anomalia portata / perdita ----------------------------------------
+# Solo segnalazione (sensore/evento/notifica opzionale): nessuna
+# chiusura automatica delle valvole oltre alle sicurezze esistenti.
+
+def convert_flow_to_lpm(value, unit: str | None) -> float | None:
+    """Portata istantanea -> L/min. Unità ignota = già L/min."""
+    flow = _opt_float(value)
+    if flow is None:
+        return None
+    factors = {
+        "l/min": 1.0, "l/h": 1 / 60, "l/s": 60.0,
+        "m³/h": 1000 / 60, "m3/h": 1000 / 60,
+        "m³/min": 1000.0, "m3/min": 1000.0, "m³/s": 60000.0, "m3/s": 60000.0,
+        "gal/min": 3.78541, "gal/h": 3.78541 / 60,
+    }
+    return round(flow * factors.get(str(unit or "").strip().lower(), 1.0), 3)
+
+
+def convert_volume_to_litres(value, unit: str | None) -> float | None:
+    """Consumo cumulativo -> litri. Unità ignota = già litri."""
+    volume = _opt_float(value)
+    if volume is None:
+        return None
+    factors = {
+        "l": 1.0, "ml": 0.001, "m³": 1000.0, "m3": 1000.0,
+        "gal": 3.78541, "ft³": 28.3168, "ft3": 28.3168,
+    }
+    return volume * factors.get(str(unit or "").strip().lower(), 1.0)
+
+
+def convert_precipitation_to_mm(value, unit: str | None) -> float | None:
+    """Pioggia passata -> mm. Unità ignota = già mm."""
+    rain = _opt_float(value)
+    if rain is None:
+        return None
+    factors = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "inch": 25.4}
+    return round(rain * factors.get(str(unit or "").strip().lower(), 1.0), 2)
+
+
+def convert_temperature_to_c(value, unit: str | None) -> float | None:
+    temp = _opt_float(value)
+    if temp is None:
+        return None
+    unit_norm = str(unit or "").strip().lower()
+    if unit_norm in ("°f", "f", "fahrenheit"):
+        return round((temp - 32.0) * 5 / 9, 1)
+    if unit_norm in ("k", "kelvin"):
+        return round(temp - 273.15, 1)
+    return temp
+
+
+def cumulative_flow_lpm(
+    samples: list[tuple[float, float]], min_span_seconds: float = 30.0
+) -> float | None:
+    """Portata L/min da campioni (secondi, litri cumulativi).
+
+    None se la finestra è troppo corta o il contatore è ripartito
+    (delta negativo): meglio ignota che un numero inventato.
+    """
+    usable = [(float(t), float(v)) for t, v in samples or []]
+    if len(usable) < 2:
+        return None
+    (t0, v0), (t1, v1) = usable[0], usable[-1]
+    span = t1 - t0
+    if span < float(min_span_seconds) or v1 < v0:
+        return None
+    return round((v1 - v0) / (span / 60.0), 3)
+
+
+def flow_deviation(
+    flow_lpm: float | None, expected_lpm: float | None, deviation_pct: float
+) -> str | None:
+    """'alta'/'bassa' se la portata devia oltre la soglia, else None.
+
+    Portata attesa ignota o zero: nessun confronto inventato.
+    """
+    flow, expected = _opt_float(flow_lpm), _opt_float(expected_lpm)
+    if flow is None or expected is None or expected <= 0:
+        return None
+    pct = max(0.0, _opt_float(deviation_pct) or 0.0)
+    if flow > expected * (1 + pct / 100.0):
+        return "alta"
+    if flow < expected * (1 - pct / 100.0):
+        return "bassa"
+    return None
+
+
+def evaluate_flow_anomalies(
+    settings: dict,
+    flow_lpm: float | None,
+    expected_lpm: float | None = None,
+    *,
+    irrigating: bool = False,
+    outside_cycle_minutes: float = 0.0,
+    deviation_minutes: float = 0.0,
+    continuous_minutes: float = 0.0,
+    max_continuous_minutes: float = 0.0,
+) -> list[dict]:
+    """Anomalie attive [{type, reason, flow_lpm, expected_lpm}].
+
+    Le durate sono quanto la condizione è già durata (le misura il
+    motore): fuori ciclo e deviazione scattano solo oltre le soglie
+    di conferma, così pressurizzazione e transitori non allarmano.
+    """
+    if not settings.get("flow_anomaly_enabled"):
+        return []
+    flow = _opt_float(flow_lpm)
+    if flow is None:
+        return []
+
+    def num(key, default):
+        value = _opt_float(settings.get(key))
+        return float(default) if value is None else value
+
+    idle_threshold = num("flow_idle_threshold_lpm", 0.5)
+    idle_minutes = num("flow_idle_minutes", 5.0)
+    deviation_pct = num("flow_deviation_pct", 50.0)
+    grace_minutes = num("flow_grace_seconds", 60.0) / 60.0
+    anomalies: list[dict] = []
+
+    if (
+        not irrigating
+        and flow > idle_threshold
+        and outside_cycle_minutes >= idle_minutes
+    ):
+        anomalies.append({
+            "type": "flusso_fuori_ciclo",
+            "reason": (
+                f"flusso {_fmt_num(flow)} L/min fuori dal ciclo da "
+                f"{_fmt_num(outside_cycle_minutes)} minuti "
+                f"(soglia {_fmt_num(idle_threshold)} L/min per "
+                f"{_fmt_num(idle_minutes)} minuti): possibile perdita"
+            ),
+            "flow_lpm": flow,
+            "expected_lpm": None,
+        })
+
+    direction = flow_deviation(flow, expected_lpm, deviation_pct) \
+        if irrigating else None
+    if direction and deviation_minutes >= grace_minutes:
+        anomalies.append({
+            "type": "portata_anomala",
+            "reason": (
+                f"portata {direction}: {_fmt_num(flow)} L/min contro "
+                f"{_fmt_num(expected_lpm)} L/min attesi dalle zone attive "
+                f"(deviazione oltre {_fmt_num(deviation_pct)}% da "
+                f"{_fmt_num(deviation_minutes)} minuti)"
+            ),
+            "flow_lpm": flow,
+            "expected_lpm": _opt_float(expected_lpm),
+        })
+
+    max_continuous = _opt_float(max_continuous_minutes) or 0.0
+    if (
+        max_continuous > 0
+        and flow > idle_threshold
+        and continuous_minutes >= max_continuous
+    ):
+        anomalies.append({
+            "type": "durata_eccessiva",
+            "reason": (
+                f"flusso continuo {_fmt_num(flow)} L/min da "
+                f"{_fmt_num(continuous_minutes)} minuti "
+                f"(limite {_fmt_num(max_continuous)} minuti)"
+            ),
+            "flow_lpm": flow,
+            "expected_lpm": _opt_float(expected_lpm),
+        })
+    return anomalies
